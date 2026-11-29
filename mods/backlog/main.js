@@ -1010,14 +1010,15 @@ export default class BacklogBoard extends View {
       .child(button(t, "reload", null, (_e, cx) => cx.spawn(async (cx) => this.reload(cx, true)), { icon: "refresh" }))
       .child(button(t, "help", null, (_e, cx) => { this.help = !this.help; cx.notify(); }, { icon: "help" }))
       .when(this.view !== "stats", (el) => el.child(button(t, "new", narrow ? null : this.newLabel(), (_e, cx) => this.startNew(cx), { primary: true, icon: "plus", kbd: narrow ? null : "N" })));
-    // The views lead the second row, before search and the filters (which only tasks and drafts have).
+    // Row 2: the views and search. Row 3: the filters, where they apply.
     const views = seg("view", VIEWS, this.view, (k, cx) => this.setView(cx, k));
     return v_flex().flex_none().w_full().px(12).pt(8).pb(8).gap(8).bg(t.chrome).border_b(1).border_color(t.border)
       .child(h_flex().w_full().gap(10).items_center().child(title).child(actions))
       .child(h_flex().w_full().gap(8).items_center().flex_wrap().child(views)
         .when(this.view !== "stats", (e) => e.child(searchBox))
-        .when(taskView || this.view === "drafts", (e) => e.child(filters))
-        .when(Boolean(this.error), (el) => el.child(div().text_size(s.small).text_color(t.ansi1).truncate().child(this.error))));
+        .when(Boolean(this.error), (el) => el.child(div().text_size(s.small).text_color(t.ansi1).truncate().child(this.error))))
+      // The filters get a row of their own, only on the pages they filter: tasks and drafts.
+      .when(taskView || this.view === "drafts", (el) => el.child(h_flex().w_full().gap(8).items_center().child(filters)));
   }
 
   menuList(t, kind) {

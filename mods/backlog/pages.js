@@ -415,7 +415,7 @@ export const PageMethods = {
     const row = (this.view === "drafts" ? h_flex().h(32).px(14).gap(10) : v_flex().px(12).py(7).gap(3))
       .id(`prow-${it.id}`).w_full().cursor_pointer().items_start()
       .bg(sel ? t.selected : "#00000000").border_b(1).border_color(t.border).hover((st) => st.bg(t.hover))
-      .when(open, (el) => el.border_l(3).border_color(t.accent))
+      .when(open, (el) => el.border_color(t.accent)) // the open one: its bottom line in accent
       .on_mouse_down("left", stop).on_click((_e, cx) => { this.focusBoard(); this.selectPage(cx, it.id, true); });
     if (v === "drafts") {
       return row.items_center()

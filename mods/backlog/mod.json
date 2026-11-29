@@ -10,24 +10,6 @@
         "name": "backlog"
       },
       "words": "backlog.md kanban tasks board"
-    },
-    {
-      "title": "Backlog board (new tab)",
-      "command": "tab.new",
-      "args": {
-        "mod": "backlog",
-        "name": "Backlog"
-      },
-      "words": "backlog.md kanban tasks board"
-    },
-    {
-      "title": "Backlog board (split right)",
-      "command": "pane.split",
-      "args": {
-        "direction": "right",
-        "mod": "backlog"
-      },
-      "words": "backlog.md kanban tasks board"
     }
   ],
   "overlay": {

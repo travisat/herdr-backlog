@@ -69,7 +69,7 @@ const PREV_TAB = "backlog.prevTab.v1"; // { [spaceId]: tabId } the tab to go bac
 function toggleBoard() {
   const f = focused();
   const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active);
-  if (!space) return run("tab.new", { mod: "backlog", name: "Backlog" });
+  if (!space) return run("tab.new", { mod: "backlog", name: "Backlog", props: { folder: f?.cwd || home() } });
   const tabIds = new Set(space.tabs.map((t) => t.id));
   const boards = panes().filter((p) => p.mod === "backlog" && tabIds.has(p.tab));
   const cur = space.tabs.find((t) => t.active) ?? space.tabs.find((t) => t.id === f?.tab);
@@ -85,7 +85,18 @@ function toggleBoard() {
   if (board) {
     run("tab.select", { id: board.tab });
     run("pane.focus", { pane: board.pane });
-  } else run("tab.new", { space: space.id, mod: "backlog", name: "Backlog" });
+  } else run("tab.new", { space: space.id, mod: "backlog", name: "Backlog", props: spaceFolder(space, f) });
+}
+
+// Where a new board in `space` should look, decided now and kept in its props: a board without a
+// folder prop works it out each time its copy starts (every reload), from whatever is focused then.
+function spaceFolder(space, f) {
+  const tabIds = new Set(space.tabs.map((t) => t.id));
+  const active = space.tabs.find((t) => t.active)?.id;
+  const terms = panes().filter((p) => p.terminal && p.cwd && tabIds.has(p.tab));
+  const cwd = terms.find((p) => p.terminal === f?.terminal)?.cwd
+    ?? terms.find((p) => p.tab === active)?.cwd ?? terms[0]?.cwd ?? space.folder;
+  return { folder: cwd || (space.machine ? "" : home()), ...(space.machine ? { machine: space.machine } : {}) };
 }
 
 export default class BacklogBoard extends View {

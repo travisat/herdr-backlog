@@ -1,5 +1,6 @@
 {
   "global": {
-    "ctrl-shift-j": "mod.open:backlog"
+    "ctrl-shift-j": "mod.open:backlog",
+    "ctrl-alt-shift-j": "mod.open:backlog-split"
   }
 }

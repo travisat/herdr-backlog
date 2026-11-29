@@ -11,10 +11,13 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, Popup, ScrollHandle } from "gpui-base";
 import { run, spaces, panes, focused, theme, props, notify, watchFolder, pickFolder, checking, nextCommand, home, shared, setShared, closeOverlay, window as hostWindow } from "herdr";
 import * as M from "./model.js";
-import { backlog, findProject, q } from "./cli.js";
+import { backlog, findProject } from "./cli.js";
 import { S, mono, stop, icon, priorityColor, statusColor, pill, button, kbd, choices, sectionTitle, field, inputBox } from "./ui.js";
 
 const REMOTE_POLL = 5000, LOCAL_POLL = 30000;
+// $1 project root, $2 task file, $3 the project's editor command. `set -f` and the unquoted $3
+// split it on spaces with no globbing, and expansion results are never parsed as shell syntax.
+const EDITOR_SCRIPT = 'cd "$1" || exit 1; set -f; e=${VISUAL:-$EDITOR}; if [ -n "$e" ]; then exec $e "$2"; elif [ -n "$3" ]; then exec $3 "$2"; else exec vi "$2"; fi';
 const VIEW_KEY = "backlog.view.v1";
 const SCROLLS = 32;
 // Drawing every card of a big project (hundreds of Done tasks) runs past Herdr's render deadline
@@ -52,7 +55,9 @@ function saveView(v) {
 // Where a board without a folder prop looks: the tab it opened in, then its space.
 function startingFolder() {
   const p = props() ?? {};
-  if (p.folder) return { folder: p.folder, on: p.machine ?? null };
+  // Saved props win, even an empty folder (a remote space's home): working it out from focus again
+  // on every reload is what let boards jump projects.
+  if (p.folder != null || p.machine) return { folder: p.folder ?? "", on: p.machine ?? null };
   const f = focused();
   const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active);
   const tabIds = new Set(space?.tabs.map((t) => t.id) ?? []);
@@ -384,7 +389,9 @@ export default class BacklogBoard extends View {
   }
 
   openDetail(cx, id) {
-    if (!id) return;
+    // An open edit or new-task form is closed only by Esc, Cancel or saving, never by looking at
+    // another task (a click, double-click or Enter on the board), which would lose what was typed.
+    if (!id || this.form) return;
     this.sel = id; this.releaseForm();
     this.cxDetail(cx, id);
   }
@@ -574,9 +581,12 @@ export default class BacklogBoard extends View {
   }
 
   // The task's file in a terminal pane beside the board, with the project's editor (else $VISUAL/$EDITOR).
+  // The task's file in a terminal pane beside the board. The person's $VISUAL/$EDITOR come first;
+  // the project's default_editor (from a repo that may not be theirs) is only a fallback, as in
+  // Backlog.md, and is split into words without being parsed by a shell, so ; | $( ) and quotes in
+  // it do nothing. Every value is a positional argument of a fixed script.
   openFile(path) {
-    const editor = this.cfg.defaultEditor || '${VISUAL:-${EDITOR:-vi}}';
-    run("pane.split", { direction: "right", argv: ["sh", "-c", `cd ${q(this.project.root)} && exec ${editor} ${q(path)}`] });
+    run("pane.split", { direction: "right", argv: ["sh", "-c", EDITOR_SCRIPT, "backlog-edit", this.project.root, path, this.cfg.defaultEditor ?? ""] });
   }
 
   editorFor(cx, id) {

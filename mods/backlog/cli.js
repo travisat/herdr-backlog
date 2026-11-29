@@ -35,6 +35,3 @@ done`;
   const [kind, root, dir] = line.split("\t");
   return kind === "root" ? { root, dir } : null;
 }
-
-/** Single-quotes a string for sh. */
-export const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;

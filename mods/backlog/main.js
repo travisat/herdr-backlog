@@ -122,7 +122,7 @@ export default class BacklogBoard extends View {
     this.search = InputState.new({ placeholder: "Search tasks" });
     this.track(this.search, "search");
     this.search.on("change", (_e, cx) => { this.f.query = this.search.value(); this.searchIds = null; this.fullSearch(cx); cx.notify(); });
-    this.search.on("submit", (_e, cx) => { this.handle.focus(); cx.notify(); });
+    this.search.on("submit", (_e, cx) => { this.focusBoard(); cx.notify(); });
     this.acInput = InputState.new({ placeholder: "Add acceptance criterion" });
     this.track(this.acInput, "ac");
     this.acInput.on("submit", (_e, cx) => this.addItem(cx, "ac"));
@@ -153,7 +153,7 @@ export default class BacklogBoard extends View {
     const [name, arg] = String(c).split(":");
     if (name !== "focus" && !this.project) return;
     switch (name) {
-      case "focus": this.handle.focus(); break;
+      case "focus": this.focusBoard(); break;
       case "new": this.startCreate(cx); break;
       case "search": this.search.focus(); break;
       case "view": this.view = this.view === "kanban" ? "list" : "kanban"; this.saveViewState(); break;
@@ -171,6 +171,8 @@ export default class BacklogBoard extends View {
     }
   }
 
+  focusBoard() { this.handle.focus(); this.typing = null; }
+
   track(state, name) {
     state.on("focus", (_e, cx) => { this.typing = name; cx.notify(); });
     state.on("blur", (_e, cx) => { if (this.typing === name) this.typing = null; cx.notify(); });
@@ -186,7 +188,7 @@ export default class BacklogBoard extends View {
     cx.notify();
     if (!this.project) return;
     await this.reload(cx, true);
-    this.handle.focus();
+    this.focusBoard();
     this.startWatch(cx);
   }
 
@@ -378,13 +380,14 @@ export default class BacklogBoard extends View {
 
   closePanel(cx) {
     this.releaseForm(); this.panel = null; this.confirm = null;
-    this.handle.focus(); cx.notify();
+    this.focusBoard(); cx.notify();
   }
 
   narrow() { return this.size.width < 760; }
 
   releaseForm() {
     if (!this.form) return;
+    if (this.typing && this.typing !== "search" && !["ac", "dod", "comment"].includes(this.typing)) this.typing = null;
     for (const v of Object.values(this.form)) if (v && typeof v.release === "function") v.release();
     this.form = null;
   }
@@ -439,13 +442,13 @@ export default class BacklogBoard extends View {
       implementationNotes: f.implementationNotes.value(), finalSummary: f.finalSummary.value(),
     });
     const id = p.id;
-    if (!args.length) { this.releaseForm(); this.cxDetail(cx, id); this.handle.focus(); return; }
+    if (!args.length) { this.releaseForm(); this.cxDetail(cx, id); this.focusBoard(); return; }
     cx.spawn(async (cx) => {
       const r = await this.cli(cx, ["task", "edit", id, ...args], { reload: false });
       if (r.code !== 0) return;
       this.releaseForm();
       this.panel = { kind: "view", id, task: null, loading: true };
-      this.handle.focus();
+      this.focusBoard();
       await this.reload(cx);
       await this.loadDetail(cx, id, true);
     });
@@ -489,7 +492,7 @@ export default class BacklogBoard extends View {
       if (r.code !== 0) return;
       const id = (r.stdout.match(/^Task ([A-Za-z]+-\d+(?:\.\d+)*) - /m) ?? [])[1];
       this.releaseForm();
-      this.handle.focus();
+      this.focusBoard();
       await this.reload(cx);
       if (id) { this.sel = id; this.scrollTo(id); this.panel = null; await this.loadDetail(cx, id); }
       else this.panel = null;
@@ -656,19 +659,26 @@ export default class BacklogBoard extends View {
 
   // ---- Keys ----
 
+  // A key reached the board while a field inside it has the keyboard. Asked of the focus
+  // handle rather than kept from focus/blur events, which a released field may never send.
+  fieldHasKeys() { return !this.handle.is_focused(); }
+
   onKey(e, cx) {
     const k = e.keystroke, ch = e.key_char, mods = e.modifiers ?? {};
     const handled = () => cx.stop_propagation();
-    if (this.typing) {
+    // Saving works from anywhere in an open form, in a field or not.
+    if (this.form && ["ctrl-s", "cmd-s", "ctrl-enter", "cmd-enter"].includes(k)) {
+      this.panel?.kind === "create" ? this.saveCreate(cx) : this.saveEdit(cx);
+      return handled();
+    }
+    if (this.fieldHasKeys()) {
       if (k === "escape") {
         if (this.typing === "search" && this.f.query) { this.search.set_value(""); this.f.query = ""; this.searchIds = null; }
-        this.handle.focus(); handled(); cx.notify();
-      } else if ((k === "ctrl-s" || k === "cmd-s" || k === "ctrl-enter" || k === "cmd-enter") && this.form) {
-        this.panel?.kind === "create" ? this.saveCreate(cx) : this.saveEdit(cx); handled();
-      } else if (this.typing === "search" && (k === "down" || k === "tab")) { this.handle.focus(); handled(); cx.notify(); }
+        this.focusBoard(); handled(); cx.notify();
+      } else if (this.typing === "search" && (k === "down" || k === "tab")) { this.focusBoard(); handled(); cx.notify(); }
       return;
     }
-    if ((mods.control || mods.platform || mods.alt) && !["ctrl-s", "cmd-s"].includes(k)) return;
+    if (mods.control || mods.platform || mods.alt) return;
 
     if (this.confirm) {
       if (k === "enter" || ch === "y" || ch === "a") this.doArchive(cx);
@@ -744,7 +754,7 @@ export default class BacklogBoard extends View {
     if (this.menu?.kind === kind) { this.menu = null; cx.notify(); return; }
     const opts = this.menuOptions(kind), cur = kind === "labels" ? null : this.f[kind];
     this.menu = { kind, hi: Math.max(0, opts.findIndex(([k]) => k === cur)) };
-    this.handle.focus();
+    this.focusBoard();
     cx.notify();
   }
 
@@ -774,7 +784,7 @@ export default class BacklogBoard extends View {
 
   pressCard(e, cx, task, colKey) {
     cx.stop_propagation();
-    this.handle.focus();
+    this.focusBoard();
     if (e.click_count >= 2) { this.openDetail(cx, task.id); return; }
     if (e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform) {
       this.marked.has(task.id) ? this.marked.delete(task.id) : this.marked.add(task.id);
@@ -805,6 +815,7 @@ export default class BacklogBoard extends View {
   dragEnd(cx) {
     const d = this.drag;
     this.press = null; this.drag = null;
+    this.droppedAt = Date.now(); // the release can also land as a click on the card
     if (d) { this.commitMove(cx, d.ids, d.col, d.index); cx.notify(); }
   }
 
@@ -818,7 +829,9 @@ export default class BacklogBoard extends View {
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .on_window_mouse_move((e, cx) => this.dragMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => { if (this.drag) this.dragEnd(cx); else this.press = null; })
-      .on_mouse_down("left", (_e, cx) => { if (!this.typing) this.handle.focus(); });
+      // A press outside any field gives the board the keyboard. Fields get the press first and
+      // focus themselves, so keep it while one is being typed in (this.typing, from its events).
+      .on_mouse_down("left", (_e, cx) => { if (!this.typing) this.focusBoard(); });
 
     if (this.project === undefined) return root.child(this.centered(t, [div().text_color(t.muted).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90), div().text_color(t.muted).child("Looking for a Backlog.md project…")]));
     if (!this.project) return root.child(this.empty(t));
@@ -1014,7 +1027,7 @@ export default class BacklogBoard extends View {
         const h = e.bounds?.height ?? 60, y = e.local_position?.y ?? 0;
         this.dragOver(cx, colKey, y < h / 2 ? idx : idx + 1);
       })
-      .on_click((e, cx) => { if (!this.drag && e.click_count === 1 && this.panel) this.openDetail(cx, task.id); })
+      .on_click((e, cx) => { if (!this.drag && Date.now() - (this.droppedAt ?? 0) > 300 && e.click_count === 1 && this.panel) this.openDetail(cx, task.id); })
       .child(h_flex().gap(6).items_center()
         .when(marked, (el) => el.child(icon("check", 12, t.working)))
         .child(div().flex_none().font_family(mono()).text_size(s.tiny).text_color(t.muted).child(task.id))
@@ -1055,7 +1068,7 @@ export default class BacklogBoard extends View {
       .bg(sel ? t.selected : t.background).border_b(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .when(Boolean(movingThis), (el) => el.border_l(3).border_color(t.accent))
       .on_mouse_down("left", (e, cx) => {
-        cx.stop_propagation(); this.handle.focus();
+        cx.stop_propagation(); this.focusBoard();
         if (e.click_count >= 2) return this.openDetail(cx, task.id);
         if (e.modifiers?.shift || e.modifiers?.control) { marked ? this.marked.delete(task.id) : this.marked.add(task.id); }
         this.select(cx, task.id, false);
@@ -1227,7 +1240,7 @@ export default class BacklogBoard extends View {
       div().flex_none().font_family(mono()).text_size(S().small).text_color(t.muted).child(p.id),
       div().text_size(S().small).text_color(t.muted).child("Editing"),
     ], [
-      button(t, "cancel-edit", "Cancel", (_e, cx) => { this.releaseForm(); this.cxDetail(cx, p.id); this.handle.focus(); }),
+      button(t, "cancel-edit", "Cancel", (_e, cx) => { this.releaseForm(); this.cxDetail(cx, p.id); this.focusBoard(); }),
       button(t, "save-edit", "Save", (_e, cx) => this.saveEdit(cx), { primary: true, icon: "check", kbd: "Ctrl+S" }),
     ]);
     return v_flex().size_full().child(head)

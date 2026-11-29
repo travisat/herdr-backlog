@@ -1083,32 +1083,57 @@ export default class BacklogBoard extends View {
   list(t) {
     const cols = this.columns().filter((c) => c.tasks.length || !this.hidingEmpty()), s = S();
     const rows = [];
-    const moving = this.move;
+    const moving = this.move ?? this.drag, movingIds = moving?.ids ?? [];
+    const line = () => div().h(3).mx(14).rounded(2).bg(t.accent);
     for (const col of cols) {
       const color = this.group === "status" ? statusColor(t, this.cfg, col.key) : t.accent;
       const target = moving && moving.col === col.key;
-      rows.push(h_flex().id(`lh-${col.key}`).h(32).px(14).gap(8).items_center().bg(t.chrome).border_b(1).border_color(target ? t.accent : t.border)
-        .child(this.group === "status" ? this.statusIcon(t, col.key, 14) : icon("milestone", 14, color))
-        .child(div().font_semibold().child(col.title)).child(pill(t, String(col.tasks.length))));
       const shown = this.shownCount(col, "list"), hidden = col.tasks.length - shown;
-      for (const task of col.tasks.slice(0, shown)) rows.push(this.listRow(t, task, col.key, s, moving?.ids.includes(task.id)));
-      if (hidden > 0) rows.push(div().id(`lmore-${col.key}`).w_full().px(14).py(4).child(this.moreButton(t, `lmore-b-${col.key}`, hidden, (_e, cx) => this.showMore(cx, col, "list"))));
+      const visible = col.tasks.slice(0, shown);
+      // Rows not being moved, numbered as commitMove counts them; with rows hidden, dropping past the
+      // last one lands after the last row drawn so a drag never draws the hidden rest.
+      const restCount = visible.filter((x) => !movingIds.includes(x.id)).length;
+      const endIdx = hidden > 0 ? restCount : col.tasks.filter((x) => !movingIds.includes(x.id)).length;
+      // The heading: a drop here goes to the top of the section.
+      rows.push(v_flex().id(`lh-${col.key}`).w_full()
+        .on_mouse_move((_e, cx) => this.dragOver(cx, col.key, 0))
+        .child(h_flex().h(32).px(14).gap(8).items_center().bg(t.chrome).border_b(1).border_color(target ? t.accent : t.border)
+          .child(this.group === "status" ? this.statusIcon(t, col.key, 14) : icon("milestone", 14, color))
+          .child(div().font_semibold().child(col.title)).child(pill(t, String(col.tasks.length))))
+        .when(target && restCount === 0 && moving.index === 0, (el) => el.child(line())));
+      let restIdx = 0;
+      visible.forEach((task, i) => {
+        const isMoving = movingIds.includes(task.id);
+        const idx = isMoving ? null : restIdx++;
+        const lineBefore = target && !isMoving && idx === moving.index;
+        const lineAfter = target && i === visible.length - 1 && moving.index >= endIdx && endIdx > 0;
+        rows.push(v_flex().id(`lw-${task.id}`).w_full()
+          .when(lineBefore, (el) => el.child(line()))
+          .child(this.listRow(t, task, col.key, s, isMoving && Boolean(moving), idx))
+          .when(lineAfter, (el) => el.child(line())));
+      });
+      if (hidden > 0) rows.push(div().id(`lmore-${col.key}`).w_full().px(14).py(4)
+        .on_mouse_move((_e, cx) => this.dragOver(cx, col.key, endIdx))
+        .child(this.moreButton(t, `lmore-b-${col.key}`, hidden, (_e, cx) => this.showMore(cx, col, "list"))));
     }
     return v_flex().id("list").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.listScroll)
       .children(rows.length ? rows : [div().p(20).text_color(t.muted).child("No tasks")]);
   }
 
-  listRow(t, task, colKey, s, movingThis) {
+  // One task in the list. Presses go through pressCard, as on the board: click selects,
+  // double-click opens, Shift/Ctrl-click marks, dragging moves. `idx` is its place among the
+  // section's rows not being moved (null for a moving one).
+  listRow(t, task, colKey, s, ghost, idx) {
     const sel = this.sel === task.id, marked = this.marked.has(task.id);
     return h_flex().id(`row-${task.id}`).h(32).px(14).gap(10).items_center().cursor_pointer()
       .bg(sel ? t.selected : t.background).border_b(1).border_color(t.border).hover((st) => st.bg(t.hover))
-      .when(Boolean(movingThis), (el) => el.border_l(3).border_color(t.accent))
-      .on_mouse_down("left", (e, cx) => {
-        cx.stop_propagation(); this.focusBoard();
-        if (e.click_count >= 2) return this.openDetail(cx, task.id);
-        if (e.modifiers?.shift || e.modifiers?.control) { marked ? this.marked.delete(task.id) : this.marked.add(task.id); }
-        this.select(cx, task.id, false);
-        if (this.panel?.kind === "view") this.openDetail(cx, task.id);
+      .when(ghost, (el) => el.opacity(0.4))
+      .when(Boolean(this.move?.ids.includes(task.id)), (el) => el.border_l(3).border_color(t.accent))
+      .on_mouse_down("left", (e, cx) => this.pressCard(e, cx, task, colKey))
+      .on_mouse_move((e, cx) => {
+        if (!this.drag || idx === null) return;
+        const h = e.bounds?.height ?? 32, y = e.local_position?.y ?? 0;
+        this.dragOver(cx, colKey, y < h / 2 ? idx : idx + 1);
       })
       .child(div().w(14).flex_none().child(marked ? icon("check", 12, t.working) : div()))
       .child(div().w(84).flex_none().font_family(mono()).text_size(s.tiny).text_color(t.muted).child(task.id))
@@ -1126,7 +1151,7 @@ export default class BacklogBoard extends View {
     const s = S(), shown = this.filtered().length, total = this.tasks.length;
     let hint;
     if (this.move) hint = "Moving: ← → column · ↑ ↓ position · Enter drop · Esc cancel";
-    else if (this.drag) hint = "Drop on a column to move";
+    else if (this.drag) hint = this.view === "list" ? "Drop on a section to move" : "Drop on a column to move";
     else if (this.typing) hint = this.form ? "Ctrl+S save · Esc leave field" : "Enter/↓ back to board · Esc clear";
     else hint = "Tab view · N new · / search · T P I F filter · Enter details · E edit · M move · A archive · Y yank · ? help";
     return h_flex().h(24).flex_none().w_full().px(12).gap(12).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(s.tiny).text_color(t.muted)

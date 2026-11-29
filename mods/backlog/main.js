@@ -9,7 +9,7 @@
 // opened in (its tab's first terminal), found when the copy starts.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, Popup, ScrollHandle } from "gpui-base";
-import { run, spaces, panes, focused, theme, props, notify, watchFolder, pickFolder, checking, nextCommand, home, window as hostWindow } from "herdr";
+import { run, spaces, panes, focused, theme, props, notify, watchFolder, pickFolder, checking, nextCommand, home, shared, setShared, closeOverlay, window as hostWindow } from "herdr";
 import * as M from "./model.js";
 import { backlog, findProject, q } from "./cli.js";
 import { S, mono, stop, icon, priorityColor, statusColor, pill, button, kbd, choices, sectionTitle, field, inputBox } from "./ui.js";
@@ -58,8 +58,41 @@ function startingFolder() {
   return { folder: cwd || (space?.machine ? "" : home()), on: space?.machine ?? null };
 }
 
+const PREV_TAB = "backlog.prevTab.v1"; // { [spaceId]: tabId } the tab to go back to
+
+// `mod.open:backlog` (ctrl-shift-j): a 1x1 overlay that toggles the shown space's board. Away
+// from it, it remembers the tab and shows the space's Backlog tab (making one if there is none);
+// on the board's tab, it goes back to the remembered tab.
+function toggleBoard() {
+  const f = focused();
+  const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active);
+  if (!space) return run("tab.new", { mod: "backlog", name: "Backlog" });
+  const tabIds = new Set(space.tabs.map((t) => t.id));
+  const boards = panes().filter((p) => p.mod === "backlog" && tabIds.has(p.tab));
+  const cur = space.tabs.find((t) => t.active) ?? space.tabs.find((t) => t.id === f?.tab);
+  const prev = { ...(shared(PREV_TAB) ?? {}) };
+  if (cur && boards.some((b) => b.tab === cur.id)) {
+    const back = prev[space.id];
+    if (back && back !== cur.id && tabIds.has(back)) run("tab.select", { id: back });
+    return;
+  }
+  if (cur) { prev[space.id] = cur.id; setShared(PREV_TAB, prev); }
+  // Prefer a tab that is only the board, then any board.
+  const board = boards.find((b) => space.tabs.find((t) => t.id === b.tab)?.panes === 1) ?? boards[0];
+  if (board) {
+    run("tab.select", { id: board.tab });
+    run("pane.focus", { pane: board.pane });
+  } else run("tab.new", { space: space.id, mod: "backlog", name: "Backlog" });
+}
+
 export default class BacklogBoard extends View {
   init(_props, cx) {
+    const overlay = props()?.overlay;
+    if (overlay) {
+      this.launcher = true;
+      if (!checking()) cx.spawn(async () => { try { toggleBoard(); } finally { closeOverlay(overlay); } });
+      return;
+    }
     this.handle = cx.focus_handle();
     const start = startingFolder();
     this.folder = start.folder; this.on = start.on;
@@ -749,6 +782,7 @@ export default class BacklogBoard extends View {
   // ---- Drawing ----
 
   render() {
+    if (this.launcher) return div();
     const t = theme(), s = S();
     const root = v_flex().id("backlog-root").size_full().bg(t.background).text_color(t.foreground).text_size(s.body)
       .track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))

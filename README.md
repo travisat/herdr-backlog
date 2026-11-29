@@ -24,7 +24,9 @@ cp -r herdr-backlog/mods/backlog ~/.config/herdr-app/mods/
 herdr-app check ~/.config/herdr-app/mods/backlog
 ```
 
-Then merge the binding from `keys.json` into `~/.config/herdr-app/keys.json` (it opens the board with `ctrl-shift-j`), or use the command palette: **Backlog board (new tab)** / **Backlog board (split right)**.
+Then merge the binding from `keys.json` into `~/.config/herdr-app/keys.json`, or use the command palette: **Backlog board (toggle)** / **(new tab)** / **(split right)**.
+
+`ctrl-shift-j` (`mod.open:backlog`) toggles the board: it switches to the space's Backlog tab, creating one only if there is none, and pressed again on that tab it goes back to the tab you came from.
 
 The board opens on the Backlog.md project containing the space's terminal folder. To pin a board to a folder, open it with props: `herdr-app do tab.new --mod backlog --props '{"folder":"/path/to/project"}'`.
 

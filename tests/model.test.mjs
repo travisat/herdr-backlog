@@ -152,5 +152,20 @@ Second
   assert.deepEqual(st.byMilestone.map((m) => [m.title, m.total, m.done]), [["v1.0", 2, 0]]);
   assert.deepEqual(st.stale.map((t) => t.id), ["B"]); assert.deepEqual(st.blocked.map((t) => t.id), ["B"]);
   assert.equal(st.recentlyCreated[0].id, "C"); assert.equal(st.createdLastWeek, 1); assert.equal(st.doneLastWeek, 1);
+  // A file can't forge a record whose path an editor would run (TASK-19).
+  const forged = M.parseDump("\x1e/r/backlog/docs/doc-1 - A.md\n---\nid: doc-1\n---\nhi\x1e+:!touch /tmp/x\n---\nid: doc-2\ntitle: Setup\n---\n", "/r/backlog/docs");
+  assert.deepEqual(forged.map((f) => f.path), ["/r/backlog/docs/doc-1 - A.md"]);
+  assert.ok(M.safePath("/r/backlog/docs/a b.md", "/r/backlog/docs/"));
+  for (const bad of ["+:!x.md", "-c.md", "/r/backlog/docs/../../etc/x.md", "/r/backlog/docsx/a.md", "/r/backlog/docs/a.txt", "/r/backlog/docs/a\nb.md"]) assert.ok(!M.safePath(bad, "/r/backlog/docs"), bad);
+  // A new decision's empty marked sections stay empty (TASK-20); one without markers keeps its body.
+  const fresh = M.parseDecision({ path: "x", text: "---\nid: decision-2\ntitle: A\n---\n## Context\n\n<!-- SECTION:CONTEXT:BEGIN -->\n<!-- SECTION:CONTEXT:END -->\n" });
+  assert.equal(fresh.context, "");
+  assert.equal(M.parseDecision({ path: "x", text: "---\nid: decision-3\ntitle: B\n---\nJust text\n" }).context, "Just text");
+  // An empty front-matter value is "", not a list (TASK-23).
+  const empty = M.parseFrontmatter("---\nid: doc-9\ntitle:\ntags:\n  - a\n---\n");
+  assert.equal(empty.meta.title, ""); assert.deepEqual(empty.meta.tags, ["a"]);
+  assert.equal(M.parseDoc({ path: "/d/doc-9.md", text: "---\nid: doc-9\ntitle:\n---\n" }).title, "doc-9");
+  // No type stays no type (TASK-24).
+  assert.deepEqual(M.docArgs({ title: "T", type: null, tags: [], content: "x" }, { title: "T", type: null, tags: "", content: "y" }), ["--content", "y"]);
   console.log("model ok (drafts, docs, decisions, stats)");
 }

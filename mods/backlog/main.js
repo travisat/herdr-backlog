@@ -18,7 +18,8 @@ import { S, mono, stop, icon, priorityColor, statusColor, pill, button, kbd, cho
 const REMOTE_POLL = 5000, LOCAL_POLL = 30000;
 // $1 project root, $2 task file, $3 the project's editor command. `set -f` and the unquoted $3
 // split it on spaces with no globbing, and expansion results are never parsed as shell syntax.
-const EDITOR_SCRIPT = 'cd "$1" || exit 1; set -f; e=${VISUAL:-$EDITOR}; if [ -n "$e" ]; then exec $e "$2"; elif [ -n "$3" ]; then exec $3 "$2"; else exec vi "$2"; fi';
+// $2 must be an absolute path, so an editor can't read it as an option ("-c ...") or a command ("+:!...").
+const EDITOR_SCRIPT = 'case "$2" in /*) ;; *) exit 1 ;; esac; cd "$1" || exit 1; set -f; e=${VISUAL:-$EDITOR}; if [ -n "$e" ]; then exec $e "$2"; elif [ -n "$3" ]; then exec $3 "$2"; else exec vi "$2"; fi';
 const VIEW_KEY = "backlog.view.v1";
 const SCROLLS = 32;
 // Drawing every card of a big project (hundreds of Done tasks) runs past Herdr's render deadline
@@ -267,6 +268,7 @@ export default class BacklogBoard extends View {
   }
 
   async loadDetail(cx, id, quiet = false) {
+    if (this.view === "drafts" && this.task(id) && !this.pageItem("drafts", id)) { this.showTask(cx, id); return; } // a task link in a draft
     if (this.view === "drafts") { // drafts are read from their files
       await this.loadPage(cx, "drafts");
       const d = this.pageItem("drafts", id);
@@ -631,18 +633,31 @@ export default class BacklogBoard extends View {
   // Backlog.md, and is split into words without being parsed by a shell, so ; | $( ) and quotes in
   // it do nothing. Every value is a positional argument of a fixed script.
   openFile(path) {
+    // Only files in this project: the path reaches an editor's command line. Task paths from the
+    // CLI are relative to the root; make every path absolute so it can't read as an option.
+    path = String(path ?? "");
+    if (!path.startsWith("/")) path = `${this.project.root.replace(/\/+$/, "")}/${path}`;
+    if (!M.safePath(path, this.project.root)) {
+      notify({ title: "Not opening that file", body: `${String(path).slice(0, 120)} isn't a Markdown file in this project.`, level: "warning" });
+      return;
+    }
     run("pane.split", { direction: "right", argv: ["sh", "-c", EDITOR_SCRIPT, "backlog-edit", this.project.root, path, this.cfg.defaultEditor ?? ""] });
   }
 
-  editorFor(cx, id) {
-    if (!id) return;
-    // The editor pane splits off this board, so it runs on the board's space's machine. Pressed
-    // from here, that space is the focused one.
+  // The editor pane splits off this board, so it runs on the board's space's machine. Pressed
+  // from here, that space is the focused one. False (with a warning) when that isn't the machine
+  // the board reads.
+  editorHere() {
     const space = spaces().find((s) => s.id === focused()?.space);
     if (space && (space.machine ?? null) !== (this.on ?? null)) {
       notify({ title: "Open in editor works from a board in its own machine's space", body: `This board reads ${this.on ?? "this computer"}, but its space is on ${space.machine ?? "this computer"}.`, level: "warning" });
-      return;
+      return false;
     }
+    return true;
+  }
+
+  editorFor(cx, id) {
+    if (!id || !this.editorHere()) return;
     const t = this.panel?.task?.id === id ? this.panel.task : null;
     if (t?.path) return this.openFile(t.path);
     cx.spawn(async () => {
@@ -824,11 +839,14 @@ export default class BacklogBoard extends View {
       case "type": return [[null, "All types"], ...this.cfg.types.map((x) => [x, x])];
       case "priority": return [[null, "All priorities"], ...this.cfg.priorities.map((x) => [x, x[0].toUpperCase() + x.slice(1)])];
       case "milestone": return [[null, "All milestones"], [M.NO_MILESTONE, "No milestone"], ...this.milestones.map((m) => [m.id, m.title])];
-      case "assignee": return [[null, "All assignees"], [M.NO_ASSIGNEE, "Unassigned"], ...M.allAssignees(this.tasks).map((a) => [a, a])];
-      case "labels": return [[null, "Clear labels"], ...M.allLabels(this.tasks, this.cfg.labels).map((l) => [l, l])];
+      case "assignee": return [[null, "All assignees"], [M.NO_ASSIGNEE, "Unassigned"], ...M.allAssignees(this.filterSource()).map((a) => [a, a])];
+      case "labels": return [[null, "Clear labels"], ...M.allLabels(this.filterSource(), this.cfg.labels).map((l) => [l, l])];
       default: return [];
     }
   }
+
+  // What the filter menus offer names from: the drafts on the Drafts page, else the tasks.
+  filterSource() { return this.view === "drafts" ? (this.pages.drafts ?? []) : this.tasks; }
 
   openMenu(cx, kind) {
     if (this.menu?.kind === kind) { this.menu = null; cx.notify(); return; }

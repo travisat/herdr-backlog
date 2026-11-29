@@ -276,12 +276,23 @@ export function errorLine(r) {
 
 // ---- Drafts, docs and decisions: read from their Markdown files ----
 
-/** `cli.dumpFolder` output: [{ path, text }], one per file. */
-export function parseDump(out) {
+/**
+ * `cli.dumpFolder` output: [{ path, text }], one per file. With `dir`, only records whose path is a
+ * plain `.md` file under it are kept: a path is handed to an editor, so it must never be text a
+ * file's contents could forge (an editor reads a leading "+" or "-" as a command or an option).
+ */
+export function parseDump(out, dir = null) {
   return String(out ?? "").split("\x1e").filter(Boolean).map((chunk) => {
     const nl = chunk.indexOf("\n");
     return nl < 0 ? { path: chunk.trim(), text: "" } : { path: chunk.slice(0, nl), text: chunk.slice(nl + 1) };
-  });
+  }).filter((f) => dir == null || safePath(f.path, dir));
+}
+
+/** An absolute `.md` path inside `dir`, with no "..", newline or control characters. */
+export function safePath(path, dir) {
+  const p = String(path ?? "");
+  return Boolean(dir) && p.startsWith(String(dir).replace(/\/+$/, "") + "/") && p.endsWith(".md")
+    && !/[\x00-\x1f\x7f]/.test(p) && !p.split("/").includes("..");
 }
 
 const unquote = (v) => {
@@ -304,11 +315,12 @@ export function parseFrontmatter(text) {
   let listKey = null;
   for (const line of m[1].split("\n")) {
     const item = line.match(/^\s+-\s+(.*)$/);
-    if (item && listKey) { meta[listKey].push(unquote(item[1])); continue; }
+    if (item && listKey) { if (!Array.isArray(meta[listKey])) meta[listKey] = []; meta[listKey].push(unquote(item[1])); continue; }
     const kv = line.match(/^([A-Za-z0-9_]+):\s*(.*)$/);
     if (!kv) continue;
     const [, key, raw] = kv;
-    if (raw === "") { meta[key] = []; listKey = key; continue; }
+    // `key:` alone is a list only if `  - item` lines follow; otherwise an empty value.
+    if (raw === "") { meta[key] = ""; listKey = key; continue; }
     listKey = null;
     meta[key] = raw.trim().startsWith("[") && raw.trim().endsWith("]") ? inlineList(raw) : unquote(raw);
   }
@@ -356,7 +368,7 @@ export function parseDraft({ path, text }) {
   if (!meta.id) return null;
   const ac = parseChecklist(body, "AC");
   return {
-    id: String(meta.id).toUpperCase(), title: meta.title ?? "", status: meta.status ?? "Draft", path, draft: true,
+    id: String(meta.id).toUpperCase(), title: String(meta.title || ""), status: String(meta.status || "Draft"), path, draft: true,
     type: meta.type || null, priority: meta.priority || null, milestone: meta.milestone || null,
     assignees: asList(meta.assignee ?? meta.assignees), labels: asList(meta.labels), dependencies: asList(meta.dependencies),
     references: asList(meta.references), documentation: asList(meta.documentation), modifiedFiles: asList(meta.modified_files),
@@ -376,7 +388,7 @@ export function parseDoc({ path, text }, docsDir = "") {
   if (!meta.id) return null;
   const rel = docsDir && path.startsWith(docsDir + "/") ? path.slice(docsDir.length + 1) : path.split("/").pop();
   const folder = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
-  return { id: meta.id, title: meta.title ?? meta.id, type: meta.type || null, tags: asList(meta.tags), createdAt: meta.created_date || null, updatedAt: meta.updated_date || null, path, folder, content: body.replace(/^\n+/, "") };
+  return { id: String(meta.id), title: String(meta.title || meta.id), type: meta.type ? String(meta.type) : null, tags: asList(meta.tags), createdAt: meta.created_date || null, updatedAt: meta.updated_date || null, path, folder, content: body.replace(/^\n+/, "") };
 }
 
 export const DECISION_SECTIONS = [["context", "CONTEXT", "Context"], ["decision", "DECISION", "Decision"], ["consequences", "CONSEQUENCES", "Consequences"], ["alternatives", "ALTERNATIVES", "Alternatives"]];
@@ -385,10 +397,11 @@ export const DECISION_SECTIONS = [["context", "CONTEXT", "Context"], ["decision"
 export function parseDecision({ path, text }) {
   const { meta, body } = parseFrontmatter(text);
   if (!meta.id) return null;
-  const d = { id: meta.id, title: meta.title ?? meta.id, status: meta.status || "proposed", date: meta.date || null, updatedAt: meta.updated_date || null, supersededBy: meta.superseded_by || null, path };
+  const d = { id: String(meta.id), title: String(meta.title || meta.id), status: String(meta.status || "proposed"), date: meta.date || null, updatedAt: meta.updated_date || null, supersededBy: meta.superseded_by || null, path };
   for (const [key, name] of DECISION_SECTIONS) d[key] = sectionText(body, name) ?? "";
-  // A decision written by hand without markers: everything under its "## Heading".
-  if (DECISION_SECTIONS.every(([key]) => !d[key])) d.context = body.trim();
+  // A decision written by hand without any markers: its whole body as the context. (A new one from
+  // `decision create` has the markers with nothing between them, and stays empty.)
+  if (DECISION_SECTIONS.every(([, name]) => sectionText(body, name) === null)) d.context = body.trim();
   return d;
 }
 

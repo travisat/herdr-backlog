@@ -58,7 +58,7 @@ export const PageMethods = {
     const r = await dumpFolder(dir, this.on);
     if (seq !== this.pageSeq[v]) return;
     if (r.code !== 0) { this.error = M.errorLine(r); cx.notify(); return; }
-    const files = M.parseDump(r.stdout);
+    const files = M.parseDump(r.stdout, dir);
     const parse = v === "drafts" ? M.parseDraft : v === "docs" ? (f) => M.parseDoc(f, dir) : M.parseDecision;
     let items = files.map(parse).filter(Boolean);
     items = v === "drafts" ? items.sort(M.compareTasks) : items.sort(v === "docs" ? (a, b) => (a.folder || "").localeCompare(b.folder || "") || a.title.localeCompare(b.title) : M.byId);
@@ -134,9 +134,11 @@ export const PageMethods = {
         if (this.panel) this.closePanel(cx); else if (this.filtersOn()) this.clearFilters(cx); return true;
       case ch === "?": this.help = true; return true;
       case ch === "n": if (v !== "stats") this.startNew(cx); return true;
-      case ch === "/": this.search.focus(); return true;
       case ch === "r": cx.spawn(async (cx) => { await this.reload(cx, true); }); return true;
-      case v === "stats": return false;
+      case v === "stats": return false; // no search box, no items
+      case ch === "/": this.search.focus(); return true;
+      // An open edit or new form closes only by Esc, Cancel or saving: item keys wait.
+      case Boolean(this.form): return true;
       case k === "up" || ch === "k" || k === "left" || ch === "h": this.stepPage(cx, -1); return true;
       case k === "down" || ch === "j" || k === "right" || ch === "l": this.stepPage(cx, 1); return true;
       case k === "enter": {
@@ -147,7 +149,7 @@ export const PageMethods = {
       case ch === "e": this.editPageItem(cx, this.currentPageId()); return true;
       case ch === "a": this.askArchive(cx, this.currentPageId()); return true;
       case ch === "y": this.copyId(cx, this.currentPageId()); return true;
-      case ch === "o": { const it = this.pageItem(v, this.currentPageId()); if (it?.path) this.openFile(it.path); return true; }
+      case ch === "o": { const it = this.pageItem(v, this.currentPageId()); if (it?.path && this.editorHere()) this.openFile(it.path); return true; }
       case v === "drafts" && (ch === "P" || k === "shift-p"): this.promoteDraft(cx, this.currentPageId()); return true;
       case v === "drafts" && ["t", "p", "i", "u", "f"].includes(ch):
         this.openMenu(cx, { t: "type", p: "priority", i: "milestone", u: "assignee", f: "labels" }[ch]); return true;
@@ -234,7 +236,7 @@ export const PageMethods = {
       tags: this.newField("tags", (doc?.tags ?? []).join(", "), false, "tag, other"),
       path: this.newField("path", "", false, "Folder under docs (optional)"),
       content: this.bigField("content", doc?.content ?? "", "Markdown"),
-      type: doc?.type ?? "other",
+      type: doc ? doc.type : "other", // an edit leaves a missing type missing
     };
     this.form.title.on("submit", (_e, cx) => this.saveForm(cx));
     this.panel = doc ? { kind: "doc-edit", id: doc.id, item: doc } : { kind: "doc-create" };
@@ -469,7 +471,7 @@ export const PageMethods = {
     const s = S();
     const actions = [
       button(t, "r-copy", null, (_e, cx) => this.copyId(cx, it.id), { quiet: true, icon: "copy" }),
-      button(t, "r-open", null, (_e, cx) => this.openFile(it.path), { quiet: true, icon: "external" }),
+      button(t, "r-open", null, (_e, cx) => { if (this.editorHere()) this.openFile(it.path); }, { quiet: true, icon: "external" }),
       button(t, "r-archive", null, (_e, cx) => this.askArchive(cx, it.id), { quiet: true, icon: "archive" }),
       button(t, "r-edit", "Edit", (_e, cx) => this.editPageItem(cx, it.id), { icon: "edit", kbd: "E" }),
     ];

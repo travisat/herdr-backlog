@@ -38,10 +38,17 @@ done`;
 
 /**
  * Every Markdown file under `dir` (recursively), as "\x1e<path>\n<contents>" per file, for
- * model.parseDump. A missing folder prints nothing.
+ * model.parseDump. A missing folder prints nothing. Files whose name or contents hold the \x1e
+ * separator (or whose name holds a newline) are left out, so no file can fake another record.
  */
 export function dumpFolder(dir, on) {
   const script = `[ -d "$1" ] || exit 0
-find "$1" -type f -name '*.md' | LC_ALL=C sort | while IFS= read -r f; do printf '\\036%s\\n' "$f"; cat "$f"; done`;
+sep=$(printf '\\036')
+find "$1" -type f -name '*.md' | LC_ALL=C sort | while IFS= read -r f; do
+  case "$f" in *"$sep"*) continue ;; esac
+  [ -f "$f" ] || continue
+  LC_ALL=C grep -q "$sep" "$f" && continue
+  printf '%s%s\\n' "$sep" "$f"; cat "$f"
+done`;
   return sh(script, [dir], { on, timeout: 30000 });
 }

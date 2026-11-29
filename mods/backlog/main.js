@@ -922,7 +922,7 @@ export default class BacklogBoard extends View {
       .when(this.busy > 0, (el) => el.child(div().flex_none().text_color(t.muted).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)));
     const actions = h_flex().flex_none().gap(6).items_center()
       .child(seg("view", [["kanban", "board", "Board"], ["list", "list", "List"]], this.view, (k, cx) => { this.view = k; this.saveViewState(); cx.notify(); }))
-      .child(seg("group", [["status", null, "Status"], ["milestone", "milestone", "Milestone"]], this.group, (k, cx) => { this.group = k; this.saveViewState(); cx.notify(); }))
+      .child(seg("group", [["status", "st-doing", "Status"], ["milestone", "milestone", "Milestone"]], this.group, (k, cx) => { this.group = k; this.saveViewState(); cx.notify(); }))
       .child(button(t, "hide-empty", null, (_e, cx) => { this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); cx.notify(); }, { icon: this.hidingEmpty() ? "eye-off" : "eye", active: this.hidingEmpty() }))
       .child(button(t, "reload", null, (_e, cx) => cx.spawn(async (cx) => this.reload(cx, true)), { icon: "refresh" }))
       .child(button(t, "help", null, (_e, cx) => { this.help = !this.help; cx.notify(); }, { icon: "help" }))

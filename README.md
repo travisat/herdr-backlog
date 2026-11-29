@@ -8,7 +8,7 @@ A [Herdr](https://herdr.dev) mod that puts a [Backlog.md](https://github.com/MrL
 
 - Kanban and list views, columns by status or by milestone, hide empty columns
 - List sections share the pane: each scrolls on its own once they don't all fit, and collapsing one (click its heading or press C) gives its room to the others
-- Search (local + Backlog.md full-text) and type / priority / milestone / label filters
+- Search (local + Backlog.md full-text) and type / priority / milestone / assignee / label filters
 - Task details: Markdown description, plan, notes and summary; checkable acceptance criteria and Definition of Done; subtasks, dependencies and blocked state; comments
 - Edit and create tasks in a form; change status and priority in one click
 - Move tasks by dragging or with the keyboard, several at once, with ordering kept
@@ -37,7 +37,7 @@ The toggle opens the board on the Backlog.md project containing the space's term
 | Tab | Switch view (Kanban / List) |
 | N | New task |
 | / | Search |
-| T P I F | Filter by type, priority, milestone, labels |
+| T P I U F | Filter by type, priority, milestone, assignee, labels |
 | G | Columns by status / by milestone |
 | ← → ↑ ↓ (H J K L) | Navigate |
 | Enter | Task details |
@@ -53,7 +53,7 @@ The toggle opens the board on the Backlog.md project containing the space's term
 | ? | Help |
 | Esc / Q | Close / cancel |
 
-Mod commands for `keys.json`: `backlog.new`, `backlog.search`, `backlog.view`, `backlog.group`, `backlog.hide-empty`, `backlog.collapse[:<section>]`, `backlog.help`, `backlog.refresh`, `backlog.open`, `backlog.edit`, `backlog.close`, `backlog.filter:<type|priority|milestone|labels>`, `backlog.move`, `backlog.archive`.
+Mod commands for `keys.json`: `backlog.new`, `backlog.search`, `backlog.view`, `backlog.group`, `backlog.hide-empty`, `backlog.collapse[:<section>]`, `backlog.help`, `backlog.refresh`, `backlog.open`, `backlog.edit`, `backlog.close`, `backlog.filter:<type|priority|milestone|assignee|labels>`, `backlog.move`, `backlog.archive`.
 
 ## Development
 

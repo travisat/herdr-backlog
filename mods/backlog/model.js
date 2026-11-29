@@ -4,6 +4,7 @@
 export const PRIORITIES = ["high", "medium", "low"];
 export const DEFAULT_TYPES = ["bug", "feature", "enhancement", "task", "chore", "docs", "spike"];
 export const NO_MILESTONE = "__none__";
+export const NO_ASSIGNEE = "__nobody__";
 
 // `backlog config list` prints "  key: value" lines; lists look like "[a, b]".
 export function parseConfig(text) {
@@ -65,6 +66,14 @@ export function allLabels(tasks, configured = []) {
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
+// "@claude" and "claude" are the same person.
+const who = (a) => lc(a).replace(/^@/, "");
+export function allAssignees(tasks) {
+  const seen = new Map();
+  for (const t of tasks) for (const a of t.assignees ?? []) if (!seen.has(who(a))) seen.set(who(a), a);
+  return [...seen.values()].sort((a, b) => who(a).localeCompare(who(b)));
+}
+
 export function milestoneTitle(milestones, id) {
   if (!id) return null;
   return milestones.find((m) => m.id === id || lc(m.title) === lc(id))?.title ?? id;
@@ -78,6 +87,10 @@ export function filterTasks(tasks, f, milestones = []) {
     if (f.priority && lc(t.priority) !== lc(f.priority)) return false;
     if (f.milestone) {
       if (f.milestone === NO_MILESTONE ? t.milestone : (t.milestone !== f.milestone && lc(milestoneTitle(milestones, t.milestone)) !== lc(f.milestone))) return false;
+    }
+    if (f.assignee) {
+      const as = t.assignees ?? [];
+      if (f.assignee === NO_ASSIGNEE ? as.length : !as.some((a) => who(a) === who(f.assignee))) return false;
     }
     if (f.labels?.length && !f.labels.every((l) => (t.labels ?? []).some((x) => lc(x) === lc(l)))) return false;
     if (q) {

@@ -28,7 +28,7 @@ const HELP = [
   ["Tab", "Switch view (Kanban / List)"],
   ["N", "Create a task"],
   ["/", "Search tasks"],
-  ["T  P  I  F", "Filter by type, priority, milestone, labels"],
+  ["T  P  I  U  F", "Filter by type, priority, milestone, assignee, labels"],
   ["G", "Columns by status / by milestone"],
   ["← →  H L", "Navigate columns"],
   ["↑ ↓  K J", "Navigate tasks"],
@@ -124,7 +124,7 @@ export default class BacklogBoard extends View {
     this.group = v.group === "milestone" ? "milestone" : "status";
     this.hideEmpty = v.hideEmpty ?? null; // null: the project's hideEmptyColumns
     this.collapsed = new Set(Array.isArray(v.collapsed) ? v.collapsed : []); // `${group}:${column key}` in the list
-    this.f = { query: "", type: null, priority: null, milestone: null, labels: [] };
+    this.f = { query: "", type: null, priority: null, milestone: null, assignee: null, labels: [] };
     this.searchIds = null; this.searchSeq = 0;
     this.sel = null; this.marked = new Set();
     this.menu = null;      // { kind, hi }
@@ -302,7 +302,7 @@ export default class BacklogBoard extends View {
 
   filtered() { return M.filterTasks(this.tasks, { ...this.f, searchIds: this.searchIds }, this.milestones); }
   hidingEmpty() { return this.hideEmpty ?? this.cfg.hideEmptyColumns; }
-  filtersOn() { return Boolean(this.f.query || this.f.type || this.f.priority || this.f.milestone || this.f.labels.length); }
+  filtersOn() { return Boolean(this.f.query || this.f.type || this.f.priority || this.f.milestone || this.f.assignee || this.f.labels.length); }
 
   columns() {
     const cols = M.buildColumns(this.filtered(), this.cfg, this.milestones, this.group);
@@ -771,6 +771,7 @@ export default class BacklogBoard extends View {
       case ch === "t": this.openMenu(cx, "type"); break;
       case ch === "p": this.openMenu(cx, "priority"); break;
       case ch === "i": this.openMenu(cx, "milestone"); break;
+      case ch === "u": this.openMenu(cx, "assignee"); break;
       case ch === "f": this.openMenu(cx, "labels"); break;
       case ch === "g": this.group = this.group === "status" ? "milestone" : "status"; this.saveViewState(); break;
       case ch === "H" || k === "shift-h": this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); break;
@@ -793,7 +794,7 @@ export default class BacklogBoard extends View {
   }
 
   clearFilters(cx) {
-    this.f = { query: "", type: null, priority: null, milestone: null, labels: [] };
+    this.f = { query: "", type: null, priority: null, milestone: null, assignee: null, labels: [] };
     this.search.set_value(""); this.searchIds = null; cx.notify();
   }
 
@@ -804,6 +805,7 @@ export default class BacklogBoard extends View {
       case "type": return [[null, "All types"], ...this.cfg.types.map((x) => [x, x])];
       case "priority": return [[null, "All priorities"], ...this.cfg.priorities.map((x) => [x, x[0].toUpperCase() + x.slice(1)])];
       case "milestone": return [[null, "All milestones"], [M.NO_MILESTONE, "No milestone"], ...this.milestones.map((m) => [m.id, m.title])];
+      case "assignee": return [[null, "All assignees"], [M.NO_ASSIGNEE, "Unassigned"], ...M.allAssignees(this.tasks).map((a) => [a, a])];
       case "labels": return [[null, "Clear labels"], ...M.allLabels(this.tasks, this.cfg.labels).map((l) => [l, l])];
       default: return [];
     }
@@ -833,8 +835,8 @@ export default class BacklogBoard extends View {
     else if (k === "up" || e.key_char === "k") this.menu.hi = Math.max(0, this.menu.hi - 1);
     else if (k === "down" || e.key_char === "j") this.menu.hi = Math.min(opts.length - 1, this.menu.hi + 1);
     else if (k === "enter" || k === "space") { const o = opts[this.menu.hi]; if (o) this.pickMenu(cx, this.menu.kind, o[0]); if (k === "enter" && this.menu?.kind === "labels") this.menu = null; }
-    else if (["t", "p", "i", "f"].includes(e.key_char)) {
-      const kind = { t: "type", p: "priority", i: "milestone", f: "labels" }[e.key_char];
+    else if (["t", "p", "i", "u", "f"].includes(e.key_char)) {
+      const kind = { t: "type", p: "priority", i: "milestone", u: "assignee", f: "labels" }[e.key_char];
       this.menu = null; this.openMenu(cx, kind); return undefined;
     }
     cx.notify();
@@ -963,6 +965,7 @@ export default class BacklogBoard extends View {
       .child(chip("type", "Type", this.f.type))
       .child(chip("priority", "Priority", pri))
       .child(chip("milestone", "Milestone", msTitle))
+      .child(chip("assignee", "Assignee", this.f.assignee === M.NO_ASSIGNEE ? "None" : this.f.assignee))
       .child(chip("labels", "Labels", labelsValue))
       .when(this.filtersOn(), (el) => el.child(button(t, "clear-filters", "Clear", (_e, cx) => this.clearFilters(cx), { quiet: true, icon: "close", iconSize: 11, color: t.muted })));
     const searchBox = h_flex().when(!narrow, (el) => el.w(260)).when(narrow, (el) => el.flex_1()).min_w(140).h(28).px(8).gap(6).items_center().rounded(6)
@@ -1193,7 +1196,7 @@ export default class BacklogBoard extends View {
     if (this.move) hint = "Moving: ← → column · ↑ ↓ position · Enter drop · Esc cancel";
     else if (this.drag) hint = this.view === "list" ? "Drop on a section to move" : "Drop on a column to move";
     else if (this.typing) hint = this.form ? "Ctrl+S save · Esc leave field" : "Enter/↓ back to board · Esc clear";
-    else hint = "Tab view · N new · / search · T P I F filter · Enter details · E edit · M move · A archive · Y yank · ? help";
+    else hint = "Tab view · N new · / search · T P I U F filter · Enter details · E edit · M move · A archive · Y yank · ? help";
     return h_flex().h(24).flex_none().w_full().px(12).gap(12).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(s.tiny).text_color(t.muted)
       .child(div().flex_none().child(shown === total ? `${total} tasks` : `${shown} of ${total} tasks`))
       .when(this.marked.size > 0, (el) => el.child(div().flex_none().text_color(t.working).child(`${this.marked.size} marked`)))

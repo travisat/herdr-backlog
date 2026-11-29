@@ -20,6 +20,14 @@ assert.equal(M.filterTasks(tasks, { milestone: "m-0" }).length, 1);
 assert.equal(M.filterTasks(tasks, { milestone: M.NO_MILESTONE }).length, 3);
 assert.equal(M.filterTasks(tasks, { labels: ["infra", "ci"] }).length, 1);
 assert.equal(M.filterTasks(tasks, { labels: ["infra", "frontend"] }).length, 0);
+{
+  const people = [{ id: "A", assignees: ["@claude"] }, { id: "B", assignees: ["travis", "Claude"] }, { id: "C", assignees: [] }, { id: "D" }];
+  assert.deepEqual(M.allAssignees(people), ["@claude", "travis"]);
+  assert.deepEqual(M.filterTasks(people, { assignee: "claude" }).map((t) => t.id), ["A", "B"]);
+  assert.deepEqual(M.filterTasks(people, { assignee: "@travis" }).map((t) => t.id), ["B"]);
+  assert.deepEqual(M.filterTasks(people, { assignee: M.NO_ASSIGNEE }).map((t) => t.id), ["C", "D"]);
+  assert.equal(M.filterTasks(people, { assignee: null }).length, 4);
+}
 assert.equal(M.filterTasks(tasks, { query: "zzz", searchIds: new Set(["TASK-3"]) })[0].id, "TASK-3");
 assert.deepEqual(M.ordinalAt([], 0), [1000]);
 assert.deepEqual(M.ordinalAt([{ ordinal: 1000 }, { ordinal: 2000 }], 1), [1500]);

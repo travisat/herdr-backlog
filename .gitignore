@@ -1,6 +1,6 @@
 # Written by Herdr into every mod folder
-mods/backlog/gpui-kit.d.ts
-mods/backlog/jsconfig.json
+mods/*/gpui-kit.d.ts
+mods/*/jsconfig.json
 node_modules/
 
 # Local Backlog.md board for this repo

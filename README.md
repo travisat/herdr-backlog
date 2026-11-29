@@ -20,10 +20,10 @@ Requires the `backlog` CLI (`npm i -g backlog.md`, or `mise use -g npm:backlog.m
 
 ```sh
 git clone https://github.com/travisat/herdr-backlog
-herdr-backlog/install.sh   # copies mods/backlog into ~/.config/herdr-app/mods and checks it
+herdr-backlog/install.sh   # copies mods/backlog and mods/backlog-split into ~/.config/herdr-app/mods and checks them
 ```
 
-Then merge the binding from `keys.json` into `~/.config/herdr-app/keys.json`, or use **Backlog board (toggle)** in the command palette.
+Then merge the binding from `keys.json` into `~/.config/herdr-app/keys.json`, or use the command palette: **Backlog board (toggle)**, or **Backlog board (split right)** to open the board beside the focused pane.
 
 `ctrl-shift-j` (`mod.open:backlog`) toggles the board: it switches to the space's Backlog tab, creating one only if there is none, and pressed again on that tab it goes back to the tab you came from.
 

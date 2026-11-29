@@ -40,6 +40,7 @@ const HELP = [
   ["Y", "Yank (copy) task ID"],
   ["O", "Open the task file in an editor pane"],
   ["Shift+H", "Hide / show empty columns"],
+  ["C", "Collapse / expand the list section (click a heading too)"],
   ["R", "Reload"],
   ["?", "Show this help"],
   ["Esc  Q", "Close / cancel"],
@@ -122,6 +123,7 @@ export default class BacklogBoard extends View {
     this.view = v.view === "list" ? "list" : "kanban";
     this.group = v.group === "milestone" ? "milestone" : "status";
     this.hideEmpty = v.hideEmpty ?? null; // null: the project's hideEmptyColumns
+    this.collapsed = new Set(Array.isArray(v.collapsed) ? v.collapsed : []); // `${group}:${column key}` in the list
     this.f = { query: "", type: null, priority: null, milestone: null, labels: [] };
     this.searchIds = null; this.searchSeq = 0;
     this.sel = null; this.marked = new Set();
@@ -134,6 +136,7 @@ export default class BacklogBoard extends View {
     this.limits = {}; // `${view}:${column key}` -> how many to draw
     this.colScroll = Array.from({ length: SCROLLS }, () => ScrollHandle.new());
     this.listScroll = ScrollHandle.new(); this.panelScroll = ScrollHandle.new();
+    this.sectionScroll = Array.from({ length: SCROLLS }, () => ScrollHandle.new());
 
     this.search = InputState.new({ placeholder: "Search tasks" });
     this.track(this.search, "search");
@@ -175,6 +178,7 @@ export default class BacklogBoard extends View {
       case "view": this.view = this.view === "kanban" ? "list" : "kanban"; this.saveViewState(); break;
       case "group": this.group = this.group === "status" ? "milestone" : "status"; this.saveViewState(); break;
       case "hide-empty": this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); break;
+      case "collapse": this.toggleSection(cx, arg ?? this.selectedSection()); break;
       case "help": this.help = !this.help; break;
       case "refresh": cx.spawn(async (cx) => this.reload(cx, true)); break;
       case "open": this.openDetail(cx, arg ?? this.sel); break;
@@ -316,7 +320,30 @@ export default class BacklogBoard extends View {
 
   task(id) { return this.tasks.find((t) => t.id === id) ?? null; }
 
-  saveViewState() { saveView({ view: this.view, group: this.group, hideEmpty: this.hideEmpty }); }
+  saveViewState() { saveView({ view: this.view, group: this.group, hideEmpty: this.hideEmpty, collapsed: [...this.collapsed] }); }
+
+  // List sections: collapsed ones show only their heading.
+  isCollapsed(key) { return this.collapsed.has(`${this.group}:${key}`); }
+  selectedSection() { return this.sel ? this.columns().find((c) => c.tasks.some((t) => t.id === this.sel))?.key : null; }
+  listSections() { return this.columns().filter((c) => c.tasks.length || !this.hidingEmpty()); }
+
+  toggleSection(cx, key) {
+    if (key == null) return;
+    const k = `${this.group}:${key}`;
+    if (this.collapsed.has(k)) this.collapsed.delete(k);
+    else {
+      this.collapsed.add(k);
+      // Keep the selection on something visible: the next open section's first task, else the previous one's.
+      if (this.selectedSection() === key) {
+        const cols = this.listSections(), i = cols.findIndex((c) => c.key === key);
+        const open = (c) => c.tasks.length && !this.isCollapsed(c.key);
+        const next = cols.slice(i + 1).find(open) ?? cols.slice(0, i).reverse().find(open);
+        if (next) this.select(cx, (next.tasks.find((t) => t.id === this.sel) ?? next.tasks[0]).id);
+      }
+    }
+    this.saveViewState();
+    cx.notify();
+  }
 
   // ---- Actions ----
 
@@ -359,14 +386,11 @@ export default class BacklogBoard extends View {
       const [c, r] = this.where(cols, id);
       if (c >= 0 && c < SCROLLS) this.colScroll[c].scroll_to_item(r);
     } else {
-      let i = 0;
-      for (const col of cols) { // the sections list() draws: hidden empty ones are already gone
-        i++; // the section heading
-        const r = col.tasks.findIndex((t) => t.id === id);
-        if (r >= 0) { this.listScroll.scroll_to_item(i + r); return; }
-        const shown = this.shownCount(col, "list");
-        i += shown + (shown < col.tasks.length ? 1 : 0); // and its "show more" row
-      }
+      const secs = this.listSections();
+      const si = secs.findIndex((c) => c.tasks.some((t) => t.id === id));
+      if (si < 0) return;
+      this.listScroll.scroll_to_item(si); // the section, when the sections themselves overflow
+      if (si < SCROLLS && !this.isCollapsed(secs[si].key)) this.sectionScroll[si].scroll_to_item(secs[si].tasks.findIndex((t) => t.id === id));
     }
   }
 
@@ -375,7 +399,7 @@ export default class BacklogBoard extends View {
     if (!cols.length) return;
     let [c, r] = this.sel ? this.where(cols, this.sel) : [-1, -1];
     if (this.view === "list") {
-      const flat = cols.flatMap((col) => col.tasks);
+      const flat = this.listSections().filter((col) => !this.isCollapsed(col.key) || col.tasks.some((t) => t.id === this.sel)).flatMap((col) => col.tasks);
       const i = flat.findIndex((t) => t.id === this.sel);
       const next = flat[Math.max(0, Math.min(flat.length - 1, (i < 0 ? 0 : i + (dy || dx))))];
       if (next) this.select(cx, next.id);
@@ -750,6 +774,7 @@ export default class BacklogBoard extends View {
       case ch === "f": this.openMenu(cx, "labels"); break;
       case ch === "g": this.group = this.group === "status" ? "milestone" : "status"; this.saveViewState(); break;
       case ch === "H" || k === "shift-h": this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); break;
+      case ch === "c" && this.view === "list": this.toggleSection(cx, this.selectedSection()); break;
       case ch === "r": cx.spawn(async (cx) => { await this.reload(cx, true); }); break;
       case k === "left" || ch === "h": this.navigate(cx, -1, 0); break;
       case k === "right" || ch === "l": this.navigate(cx, 1, 0); break;
@@ -1080,27 +1105,35 @@ export default class BacklogBoard extends View {
 
   // ---- List ----
 
+  // Sections share the height: each grows to fit its rows and scrolls on its own once they don't
+  // fit; collapsed ones keep just the heading, and the rest grow into the space it frees.
   list(t) {
-    const cols = this.columns().filter((c) => c.tasks.length || !this.hidingEmpty()), s = S();
-    const rows = [];
+    const cols = this.listSections(), s = S();
     const moving = this.move ?? this.drag, movingIds = moving?.ids ?? [];
     const line = () => div().h(3).mx(14).rounded(2).bg(t.accent);
-    for (const col of cols) {
+    const HEAD = 32, ROW = 32, MORE = 36, MIN_ROWS = 3;
+    const sections = cols.map((col, ci) => {
       const color = this.group === "status" ? statusColor(t, this.cfg, col.key) : t.accent;
       const target = moving && moving.col === col.key;
-      const shown = this.shownCount(col, "list"), hidden = col.tasks.length - shown;
+      const shut = this.isCollapsed(col.key);
+      const shown = shut ? 0 : this.shownCount(col, "list"), hidden = col.tasks.length - shown;
       const visible = col.tasks.slice(0, shown);
       // Rows not being moved, numbered as commitMove counts them; with rows hidden, dropping past the
       // last one lands after the last row drawn so a drag never draws the hidden rest.
       const restCount = visible.filter((x) => !movingIds.includes(x.id)).length;
       const endIdx = hidden > 0 ? restCount : col.tasks.filter((x) => !movingIds.includes(x.id)).length;
-      // The heading: a drop here goes to the top of the section.
-      rows.push(v_flex().id(`lh-${col.key}`).w_full()
+      // The heading: click to collapse; a drop here goes to the top of the section.
+      const heading = h_flex().id(`lh-${col.key}`).h(HEAD).flex_none().w_full().px(10).gap(8).items_center().cursor_pointer()
+        .bg(target ? t.selected : t.chrome).border_b(1).border_color(target ? t.accent : t.border).hover((st) => st.bg(t.hover))
         .on_mouse_move((_e, cx) => this.dragOver(cx, col.key, 0))
-        .child(h_flex().h(32).px(14).gap(8).items_center().bg(t.chrome).border_b(1).border_color(target ? t.accent : t.border)
-          .child(this.group === "status" ? this.statusIcon(t, col.key, 14) : icon("milestone", 14, color))
-          .child(div().font_semibold().child(col.title)).child(pill(t, String(col.tasks.length))))
-        .when(target && restCount === 0 && moving.index === 0, (el) => el.child(line())));
+        .on_mouse_down("left", stop).on_click((_e, cx) => { if (!this.drag && Date.now() - (this.droppedAt ?? 0) > 300) this.toggleSection(cx, col.key); })
+        .child(icon(shut ? "chevron-right" : "chevron", 12, t.muted))
+        .child(this.group === "status" ? this.statusIcon(t, col.key, 14) : icon("milestone", 14, color))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().child(col.title)).child(pill(t, String(col.tasks.length)));
+      if (shut) return v_flex().id(`ls-${col.key}`).w_full().flex_none().child(heading);
+
+      const rows = [];
+      if (target && restCount === 0 && moving.index === 0) rows.push(line());
       let restIdx = 0;
       visible.forEach((task, i) => {
         const isMoving = movingIds.includes(task.id);
@@ -1115,9 +1148,16 @@ export default class BacklogBoard extends View {
       if (hidden > 0) rows.push(div().id(`lmore-${col.key}`).w_full().px(14).py(4)
         .on_mouse_move((_e, cx) => this.dragOver(cx, col.key, endIdx))
         .child(this.moreButton(t, `lmore-b-${col.key}`, hidden, (_e, cx) => this.showMore(cx, col, "list"))));
-    }
+      const full = HEAD + shown * ROW + (hidden > 0 ? MORE : 0) + (target ? 3 : 0);
+      const least = Math.min(full, HEAD + MIN_ROWS * ROW);
+      const scroll = ci < SCROLLS ? this.sectionScroll[ci] : null;
+      const body = v_flex().id(`lb-${col.key}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
+        .when(Boolean(scroll), (el) => el.track_scroll(scroll)).children(rows);
+      return v_flex().id(`ls-${col.key}`).w_full().flex_1().min_h(least).max_h(full).overflow_hidden()
+        .child(heading).child(body);
+    });
     return v_flex().id("list").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.listScroll)
-      .children(rows.length ? rows : [div().p(20).text_color(t.muted).child("No tasks")]);
+      .children(sections.length ? sections : [div().p(20).text_color(t.muted).child("No tasks")]);
   }
 
   // One task in the list. Presses go through pressCard, as on the board: click selects,

@@ -17,6 +17,9 @@ import { S, mono, stop, icon, priorityColor, statusColor, pill, button, kbd, cho
 const REMOTE_POLL = 5000, LOCAL_POLL = 30000;
 const VIEW_KEY = "backlog.view.v1";
 const SCROLLS = 32;
+// Drawing every card of a big project (hundreds of Done tasks) runs past Herdr's render deadline
+// ("interrupted"), so columns and list sections draw this many and offer the rest on request.
+const CARD_LIMIT = 40, LIST_LIMIT = 80, MORE_STEP = 100;
 
 const HELP = [
   ["Tab", "Switch view (Kanban / List)"],
@@ -112,6 +115,7 @@ export default class BacklogBoard extends View {
     this.press = null; this.drag = null; // mouse drag: { ids, col, index }
     this.help = false; this.confirm = null; this.busy = 0; this.size = { width: 1000, height: 700 };
     this.typing = null;
+    this.limits = {}; // `${view}:${column key}` -> how many to draw
     this.colScroll = Array.from({ length: SCROLLS }, () => ScrollHandle.new());
     this.listScroll = ScrollHandle.new(); this.panelScroll = ScrollHandle.new();
 
@@ -302,6 +306,30 @@ export default class BacklogBoard extends View {
 
   cxDetail(cx, id) { cx.spawn(async (cx) => this.loadDetail(cx, id)); }
 
+  // How many of a column's tasks to draw: the limit, stretched to keep the selected task and a
+  // move or drag target in view.
+  shownCount(col, view = this.view) {
+    let n = this.limits[`${view}:${col.key}`] ?? (view === "kanban" ? CARD_LIMIT : LIST_LIMIT);
+    const sel = col.tasks.findIndex((t) => t.id === this.sel);
+    if (sel >= 0) n = Math.max(n, sel + 1);
+    const moving = this.move ?? this.drag;
+    if (moving && moving.col === col.key) n = Math.max(n, moving.index + moving.ids.length + 1);
+    return Math.min(col.tasks.length, n);
+  }
+
+  showMore(cx, col, view = this.view) {
+    const key = `${view}:${col.key}`;
+    this.limits[key] = this.shownCount(col, view) + MORE_STEP;
+    cx.notify();
+  }
+
+  moreButton(t, id, hidden, onClick) {
+    return h_flex().id(id).h(28).w_full().flex_none().justify_center().items_center().gap(6).rounded(6).cursor_pointer()
+      .border_1().border_color(t.border).text_size(S().small).text_color(t.muted)
+      .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop).on_click(onClick)
+      .child(`Show ${Math.min(hidden, MORE_STEP)} more`).child(div().text_color(t.dim).child(`(${hidden} hidden)`));
+  }
+
   scrollTo(id) {
     const cols = this.columns();
     if (this.view === "kanban") {
@@ -314,7 +342,8 @@ export default class BacklogBoard extends View {
         i++; // the section heading
         const r = col.tasks.findIndex((t) => t.id === id);
         if (r >= 0) { this.listScroll.scroll_to_item(i + r); return; }
-        i += col.tasks.length;
+        const shown = this.shownCount(col, "list");
+        i += shown + (shown < col.tasks.length ? 1 : 0); // and its "show more" row
       }
     }
   }
@@ -935,7 +964,8 @@ export default class BacklogBoard extends View {
 
     // Cards, with the insertion line where moving tasks would land.
     let restIdx = 0;
-    const cards = col.tasks.map((task) => {
+    const shown = this.shownCount(col, "kanban"), hidden = col.tasks.length - shown;
+    const cards = col.tasks.slice(0, shown).map((task) => {
       const isMoving = movingIds.includes(task.id);
       const idx = isMoving ? null : restIdx++;
       const lineHere = target && !isMoving && idx === moving.index;
@@ -943,10 +973,13 @@ export default class BacklogBoard extends View {
         .when(lineHere, (el) => el.child(div().h(3).mx(2).rounded(2).bg(t.accent)))
         .child(this.card(t, task, col.key, idx, isMoving && Boolean(moving), s));
     });
-    const endLine = target && moving.index >= rest.length;
+    // Dropping below the cards lands after the last one drawn, so it never asks for the hidden rest.
+    const endIdx = hidden > 0 ? restIdx : rest.length;
+    const endLine = target && moving.index >= endIdx;
     const tail = v_flex().id(`col-tail-${ci}`).w_full().flex_1().min_h(48)
-      .on_mouse_move((_e, cx) => this.dragOver(cx, col.key, rest.length))
+      .on_mouse_move((_e, cx) => this.dragOver(cx, col.key, endIdx))
       .when(endLine, (el) => el.child(div().h(3).mx(2).rounded(2).bg(t.accent)))
+      .when(hidden > 0, (el) => el.child(this.moreButton(t, `more-${ci}`, hidden, (_e, cx) => this.showMore(cx, col, "kanban"))))
       .when(!col.tasks.length && !endLine, (el) => el.child(div().pt(12).w_full().text_center().text_size(s.small).text_color(t.dim).child("No tasks")));
     const scroll = ci < SCROLLS ? this.colScroll[ci] : null;
     const list = v_flex().id(`col-body-${ci}`).flex_1().min_h(0).w_full().p(8).gap(6).overflow_y_scrollbar()
@@ -954,7 +987,7 @@ export default class BacklogBoard extends View {
       .children([...cards, tail]);
     return v_flex().id(`col-${ci}`).w(width).flex_none().h_full().rounded(10).overflow_hidden()
       .bg(t.chrome).border_1().border_color(target ? t.accent : t.border)
-      .on_mouse_move((_e, cx) => { if (this.drag && this.drag.col !== col.key) this.dragOver(cx, col.key, rest.length); })
+      .on_mouse_move((_e, cx) => { if (this.drag && this.drag.col !== col.key) this.dragOver(cx, col.key, endIdx); })
       .child(header).child(list);
   }
 
@@ -1008,7 +1041,9 @@ export default class BacklogBoard extends View {
       rows.push(h_flex().id(`lh-${col.key}`).h(32).px(14).gap(8).items_center().bg(t.chrome).border_b(1).border_color(target ? t.accent : t.border)
         .child(this.group === "status" ? this.statusIcon(t, col.key, 14) : icon("milestone", 14, color))
         .child(div().font_semibold().child(col.title)).child(pill(t, String(col.tasks.length))));
-      for (const task of col.tasks) rows.push(this.listRow(t, task, col.key, s, moving?.ids.includes(task.id)));
+      const shown = this.shownCount(col, "list"), hidden = col.tasks.length - shown;
+      for (const task of col.tasks.slice(0, shown)) rows.push(this.listRow(t, task, col.key, s, moving?.ids.includes(task.id)));
+      if (hidden > 0) rows.push(div().id(`lmore-${col.key}`).w_full().px(14).py(4).child(this.moreButton(t, `lmore-b-${col.key}`, hidden, (_e, cx) => this.showMore(cx, col, "list"))));
     }
     return v_flex().id("list").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.listScroll)
       .children(rows.length ? rows : [div().p(20).text_color(t.muted).child("No tasks")]);

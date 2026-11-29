@@ -45,12 +45,14 @@ Top to bottom, in one pane (tab or split):
 - Text-state objects (`InputState`, `TextareaState`) must be made in `init` or an event handler, never in `render`; release edit/create fields when the panel closes.
 - Mod key handling: keys bubble from a focused field to the root's `on_key_down`, so check whether a field has focus (`focus`/`blur` events) before treating letters as shortcuts. Let ctrl/alt chords through so Herdr's own keys still work.
 - Drag tracking uses `on_window_mouse_move` / `on_window_mouse_up` on the root, cancelling when a move reports no left button.
+- Big projects: drawing every card (a few hundred Done tasks) runs past Herdr's render deadline and the view shows "interrupted". Columns draw 40 cards and list sections 80, with a "Show N more" button; the selected task and a move/drag target stay drawn, and dropping below the cards lands after the last drawn one so a drag never draws the hidden rest.
+- Herdr doesn't follow a symlinked mod folder for hot reload; copy the mod in (`install.sh`).
 - When `herdr-app` first sees a mod folder without `mod.json`, it docks a copy into the shown layout; write `mod.json` first.
 - Drafts, docs, decisions and the TUI's vertical layout aren't shown; the list view doesn't support dragging (use M).
 
 ## Done when
 
-- `herdr-app check mods/backlog` passes and `node tests/model.test.mjs` prints `model ok`.
+- `herdr-app check mods/backlog` passes, and a project with 200+ tasks opens with a task's details showing and no "interrupted" error and `node tests/model.test.mjs` prints `model ok`.
 - In a space whose terminal is inside a Backlog.md project, `ctrl-shift-j` opens a Backlog tab showing one column per configured status with the right counts; pressing it again returns to the previous tab, and again shows the same Backlog tab (no second one).
 - Dragging a card to another column changes its `status:` in the task file; dragging within a column changes `ordinal:` and the order survives a reload.
 - E on a task, changing the title and Ctrl+S, renames the task file; N, a title and Ctrl+S creates a new task file and opens it.

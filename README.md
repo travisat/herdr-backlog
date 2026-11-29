@@ -20,8 +20,7 @@ Requires the `backlog` CLI (`npm i -g backlog.md`, or `mise use -g npm:backlog.m
 
 ```sh
 git clone https://github.com/travisat/herdr-backlog
-cp -r herdr-backlog/mods/backlog ~/.config/herdr-app/mods/
-herdr-app check ~/.config/herdr-app/mods/backlog
+herdr-backlog/install.sh   # copies mods/backlog into ~/.config/herdr-app/mods and checks it
 ```
 
 Then merge the binding from `keys.json` into `~/.config/herdr-app/keys.json`, or use the command palette: **Backlog board (toggle)** / **(new tab)** / **(split right)**.
@@ -57,9 +56,11 @@ Mod commands for `keys.json`: `backlog.new`, `backlog.search`, `backlog.view`, `
 ## Development
 
 ```sh
-node tests/model.test.mjs                       # pure logic tests
-herdr-app check ~/.config/herdr-app/mods/backlog
+node tests/model.test.mjs   # pure logic tests
+./install.sh                # copy into Herdr; open boards reload
 ```
+
+Edit in `mods/backlog/` and run `./install.sh`. Don't symlink the mod folder into Herdr's: Herdr doesn't watch through the link, so open boards keep running old code.
 
 `RECIPE.md` is the brief for rebuilding the mod from scratch.
 

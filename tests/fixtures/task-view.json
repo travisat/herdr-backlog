@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-view",
+  "task": {
+    "id": "TASK-1",
+    "title": "Set up CI",
+    "status": "To Do",
+    "archived": false,
+    "type": null,
+    "priority": "high",
+    "project": null,
+    "assignees": [],
+    "reporter": null,
+    "labels": [
+      "infra",
+      "ci"
+    ],
+    "milestone": null,
+    "parentTaskId": null,
+    "acceptanceCriteriaCompleted": 0,
+    "acceptanceCriteriaCount": 2,
+    "dependencies": [],
+    "references": [],
+    "modifiedFiles": [],
+    "ordinal": 1000,
+    "createdAt": "2026-11-29T00:45:37Z",
+    "updatedAt": null,
+    "dueDate": null,
+    "isReady": true,
+    "path": "backlog/tasks/task-1 - Set-up-CI.md",
+    "description": "GitHub actions",
+    "dependencyGraph": {
+      "root": "TASK-1",
+      "nodes": [
+        {
+          "id": "TASK-1",
+          "title": "Set up CI",
+          "status": "To Do",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": 0,
+          "dependentDepth": 0
+        }
+      ],
+      "edges": []
+    },
+    "readiness": {
+      "isReady": true,
+      "isBlocked": false,
+      "blockingDependencies": [],
+      "missingDependencies": []
+    },
+    "documentation": [],
+    "subtasks": [
+      {
+        "id": "TASK-1.1",
+        "title": "Add tests"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "index": 1,
+        "text": "Builds pass",
+        "checked": false
+      },
+      {
+        "index": 2,
+        "text": "Lint runs",
+        "checked": false
+      }
+    ],
+    "definitionOfDone": [],
+    "implementationPlan": null,
+    "implementationNotes": null,
+    "comments": [],
+    "finalSummary": null
+  }
+}

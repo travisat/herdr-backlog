@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-list",
+  "tasks": [
+    {
+      "id": "TASK-1",
+      "title": "Set up CI",
+      "status": "To Do",
+      "archived": false,
+      "type": null,
+      "priority": "high",
+      "project": null,
+      "assignees": [],
+      "reporter": null,
+      "labels": [
+        "infra",
+        "ci"
+      ],
+      "milestone": null,
+      "parentTaskId": null,
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 2,
+      "dependencies": [],
+      "references": [],
+      "modifiedFiles": [],
+      "ordinal": 1000,
+      "createdAt": "2026-11-29T00:45:37Z",
+      "updatedAt": null,
+      "dueDate": null,
+      "isReady": true
+    },
+    {
+      "id": "TASK-2",
+      "title": "Login page",
+      "status": "In Progress",
+      "archived": false,
+      "type": null,
+      "priority": "medium",
+      "project": null,
+      "assignees": [
+        "@travis"
+      ],
+      "reporter": null,
+      "labels": [
+        "frontend"
+      ],
+      "milestone": "m-0",
+      "parentTaskId": null,
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "dependencies": [],
+      "references": [],
+      "modifiedFiles": [],
+      "ordinal": 2000,
+      "createdAt": "2026-11-29T00:45:38Z",
+      "updatedAt": "2026-11-29T00:48:39Z",
+      "dueDate": null,
+      "isReady": true
+    },
+    {
+      "id": "TASK-3",
+      "title": "Write docs",
+      "status": "Done",
+      "archived": false,
+      "type": "docs",
+      "priority": null,
+      "project": null,
+      "assignees": [],
+      "reporter": null,
+      "labels": [],
+      "milestone": null,
+      "parentTaskId": null,
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "dependencies": [],
+      "references": [],
+      "modifiedFiles": [],
+      "ordinal": 3000,
+      "createdAt": "2026-11-29T00:45:38Z",
+      "updatedAt": null,
+      "dueDate": null,
+      "isReady": false
+    },
+    {
+      "id": "TASK-1.1",
+      "title": "Add tests",
+      "status": "To Do",
+      "archived": false,
+      "type": null,
+      "priority": null,
+      "project": null,
+      "assignees": [],
+      "reporter": null,
+      "labels": [],
+      "milestone": null,
+      "parentTaskId": "TASK-1",
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "dependencies": [
+        "TASK-2"
+      ],
+      "references": [],
+      "modifiedFiles": [],
+      "ordinal": 4000,
+      "createdAt": "2026-11-29T00:45:38Z",
+      "updatedAt": null,
+      "dueDate": null,
+      "isReady": false
+    }
+  ]
+}

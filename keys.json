@@ -1,0 +1,5 @@
+{
+  "global": {
+    "ctrl-shift-j": { "command": "tab.new", "args": { "mod": "backlog", "name": "Backlog" } }
+  }
+}

@@ -1,0 +1,59 @@
+# Backlog
+
+A native Kanban board for [Backlog.md](https://github.com/MrLesk/Backlog.md) projects inside Herdr: everything `backlog board` does in the terminal (Kanban and list views, search and filters, task details, editing, moving, archiving), as a GPUI panel you click, drag and drive from the keyboard. It opens as a tab or a split beside your terminals and follows the project in the space it was opened in.
+
+![Backlog](preview.png)
+
+## What you see
+
+Top to bottom, in one pane (tab or split):
+
+- **Toolbar** (`chrome` background, 1px `border` underneath), two rows:
+  - Row 1: a 16px board mark in `accent`, the project name (configured `projectName`, semibold, UI size + 1), the project root in `dim` with `~` for home (prefixed `machine:` for remote spaces), a braille spinner while a CLI call runs. On the right: a Board / List segmented switch, a Status / Milestone segmented switch, an eye button (hide empty columns; `eye-off` and outlined in `accent` while hiding), reload, help, and a solid **New task** button with an `N` key hint. Below 900px wide the segment labels and the New task label drop to icons.
+  - Row 2: a 260px search field (`/` hint) and filter chips Type, Priority, Milestone, Labels with a chevron; an active chip shows its value and an `accent` border. A Clear button appears while any filter is on. CLI errors show here in `ansi1`.
+- **Kanban** (default): one column per configured status, in config order (any status a task has that config lacks is appended). Columns are 240-480px wide, `chrome` with a 1px `border`, 10px radius, 10px apart, scrolling sideways. Header (34px): status icon (hollow circle for the first status, half-filled for middle ones, filled for the last), name, count pill. Cards (8px radius, `background`, 1px `border`, `accent` border when selected or open): ID in the mono font, `dim`; a `↳ PARENT` marker for subtasks; a priority dot and word on the right (high `ansi1`, medium `ansi3`, low `ansi4`); the title; pills for type, labels, milestone (by title), acceptance-criteria progress (`done` colour when complete), due date, and a red `blocked` pill when dependencies are unfinished; assignees under it. In milestone mode the columns are "No milestone" then each milestone, with `done/total`.
+- **List** (Tab): sections per column with a heading row (icon, name, count) and 32px rows: mark, ID, title, up to three labels, milestone, assignees, priority.
+- **Detail panel** (right side, 45% of the width, 380-560px; whole pane below 760px wide): status icon, ID, copy-ID, open-in-editor, archive and **Edit** buttons, close. Title (UI size + 3, semibold); Status and Priority as clickable pill rows; type, assignees, labels, milestone, due date, parent, subtasks and dependencies as links that open those tasks; created/updated. Then Description (Markdown), Acceptance Criteria and Definition of Done as checklists (16px checkbox filled `done` when checked, trash on each row, an "add" field under each), Implementation Plan, Notes and Final Summary (Markdown), References, Documentation, Modified files, then comments as cards with author and date and an "Add a comment" field.
+- **Edit / New task** use the same panel: title field; Status, Priority, Type and Milestone as pill choices; Assignees, Labels, Depends on, (Parent and) Due date as text fields; Description, then Plan / Notes / Final summary (edit) or Acceptance Criteria one per line (new) as growing text areas. Save / Create with a `Ctrl+S` hint, Cancel.
+- **Status bar** (24px, `chrome`): "N tasks" or "N of M tasks", how many are marked, and a key hint that changes in move mode, during a drag, and while typing.
+- **Help** (`?`) and **archive confirmation** draw as centred cards over a `#00000066` scrim.
+
+## How it behaves
+
+- Keys mirror the TUI: Tab view, N new, / search, T P I F filter menus (arrows + Enter; Space toggles labels), G status/milestone columns, ←→ / H L columns, ↑↓ / K J tasks, Enter details (again: close), E edit, M move (arrows choose column and position, Enter drops, Esc cancels), Shift+M or Space mark more tasks to move together, A archive (Enter/Y confirms), Y copy the ID, O open the task file in an editor pane, Shift+H hide empty columns, R reload, ? help, Esc/Q close or clear. Inside a text field only Esc (leave), Ctrl+S (save) and ↓/Tab from search (back to the board) are taken.
+- Mouse: click selects, double-click opens, dragging a card past 6px moves it: the dragged cards fade to 40%, the target column gets an `accent` border and a 3px `accent` line shows where they land (top or bottom half of the card under the pointer, the header for the top, the empty space below for the end). Shift/Ctrl-click marks. With the panel open, a single click shows that task.
+- Moving sets the status (or milestone in milestone mode) and an ordinal between the neighbours; when there is no gap the column is renumbered 1000, 2000, … Changes show at once and are confirmed by a reload; a failure shows an error toast.
+- Search filters on ID, title, labels and assignees as you type, then adds matches from the CLI's full-text search (250ms debounce). Label filters require every chosen label.
+- The board reloads when anything under the backlog folder changes (`watchFolder`), and polls every 30s locally, every 5s for a space on another machine, pausing while the window isn't visible.
+- View, grouping and hide-empty are remembered per viewer (`localStorage`); hide-empty starts from the project's `hideEmptyColumns`.
+- No project found: an empty state offers Initialize here (`backlog init <folder name> --defaults --agent-instructions none`), Choose folder… (local only) and Retry. Without the CLI it says how to install it.
+
+## Built from
+
+- One mod, `mods/backlog/` (`"place": "none"`, `"focusable": true`), opened as a pane: `tab.new {mod: "backlog", name: "Backlog"}` or `pane.split {direction: "right", mod: "backlog"}` (both in its `palette`, the first bound to `ctrl-shift-j` in `keys.json`). Props: optional `folder` and `machine`; without them it takes the first terminal cwd in its tab, else in its space, else the space's folder (`focused()`, `spaces()`, `panes()`).
+- `model.js`: pure parsing, filtering, column building, ordinal maths and the CLI argument builders (tested with node in `tests/`). `cli.js`: `exec("sh", ["-c", …])` with mise/npm/bun/Homebrew folders on PATH, `on: machine`, plus the project finder (walks up for `backlog/config.yml`, `.backlog/config.yml` or `backlog.config.yml`). `ui.js`: small theme-token helpers. `main.js`: the view. `icons/`: 16px stroke SVGs tinted with `svg()`.
+- Backlog.md commands: `task list --json` (and `--search`), `task view <id> --json`, `config list`, `milestone list --plain --show-completed`, `task edit` (status, priority, type, milestone, assignees, labels, dependencies, due date, title, description, plan, notes, final summary, `--check-ac/--uncheck-ac/--remove-ac/--ac`, the same for DoD, `--comment`, `--ordinal`), `task create … --plain`, `task archive`, `init`.
+- Herdr: `run("pane.split", {argv})` for the editor (the project's `defaultEditor`, else `$VISUAL`/`$EDITOR`), `notify`, `watchFolder`, `pickFolder`, `nextCommand` (`backlog.new`, `backlog.search`, `backlog.view`, `backlog.group`, `backlog.hide-empty`, `backlog.help`, `backlog.refresh`, `backlog.open[:ID]`, `backlog.edit`, `backlog.close`, `backlog.filter:<type|priority|milestone|labels>`, `backlog.move`, `backlog.archive`), `cx.write_to_clipboard`.
+- gpui-base: `InputState`/`Input`, `TextareaState`/`Textarea` (auto-grow 3-16 rows), `TextView.markdown`, `Popup` (filter menus, closed with `on_mouse_down_out`), `ScrollHandle` (one per column, the list and the panel).
+
+## Watch out
+
+- `.w(undefined)` throws "expected a number, got nil": never pass a missing number to a size builder; branch with `.when`.
+- `backlog task create` has no `--json`; read the new ID from `--plain` output (`Task TASK-n - Title`).
+- `milestone list --plain` collapses completed milestones; pass `--show-completed` or tasks show raw milestone IDs.
+- Task JSON's `milestone` is the milestone ID (`m-0`); show its title.
+- Text-state objects (`InputState`, `TextareaState`) must be made in `init` or an event handler, never in `render`; release edit/create fields when the panel closes.
+- Mod key handling: keys bubble from a focused field to the root's `on_key_down`, so check whether a field has focus (`focus`/`blur` events) before treating letters as shortcuts. Let ctrl/alt chords through so Herdr's own keys still work.
+- Drag tracking uses `on_window_mouse_move` / `on_window_mouse_up` on the root, cancelling when a move reports no left button.
+- When `herdr-app` first sees a mod folder without `mod.json`, it docks a copy into the shown layout; write `mod.json` first.
+- Drafts, docs, decisions and the TUI's vertical layout aren't shown; the list view doesn't support dragging (use M).
+
+## Done when
+
+- `herdr-app check mods/backlog` passes and `node tests/model.test.mjs` prints `model ok`.
+- In a space whose terminal is inside a Backlog.md project, `ctrl-shift-j` opens a Backlog tab showing one column per configured status with the right counts.
+- Dragging a card to another column changes its `status:` in the task file; dragging within a column changes `ordinal:` and the order survives a reload.
+- E on a task, changing the title and Ctrl+S, renames the task file; N, a title and Ctrl+S creates a new task file and opens it.
+- Ticking an acceptance criterion in the panel flips `- [ ]` to `- [x]` in the file; adding a comment appends it.
+- Editing a task file in another terminal updates the board within a second.
+- A then Enter moves the task file into `backlog/archive/tasks/`.

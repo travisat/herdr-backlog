@@ -1,0 +1,25 @@
+Configuration:
+  projectName: Sample
+  defaultEditor: omarchy-launch-editor --inline
+  defaultAssignee: []
+  defaultStatus: To Do
+  statuses: [To Do, In Progress, Done]
+  labels: []
+  priorities: [High, Medium, Low]
+  types: [bug, feature, enhancement, task, chore, docs, spike]
+  projects: []
+  milestones: [m-0]
+  definitionOfDone: []
+  dateFormat: yyyy-mm-dd
+  maxColumnWidth: 20
+  autoOpenBrowser: true
+  hideEmptyColumns: (not set)
+  defaultPort: 6420
+  remoteOperations: false
+  autoCommit: false
+  filesystemOnly: false
+  bypassGitHooks: false
+  zeroPaddedIds: (disabled)
+  taskPrefix: task (read-only)
+  checkActiveBranches: false
+  activeBranchDays: 30

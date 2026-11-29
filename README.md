@@ -1,0 +1,62 @@
+# herdr-backlog
+
+A [Herdr](https://herdr.dev) mod that puts a [Backlog.md](https://github.com/MrLesk/Backlog.md) Kanban board inside the Herdr app: everything `backlog board` does in the terminal, as a native panel you can click, drag and drive from the keyboard.
+
+![Backlog board in Herdr](preview.png)
+
+## Features
+
+- Kanban and list views, columns by status or by milestone, hide empty columns
+- Search (local + Backlog.md full-text) and type / priority / milestone / label filters
+- Task details: Markdown description, plan, notes and summary; checkable acceptance criteria and Definition of Done; subtasks, dependencies and blocked state; comments
+- Edit and create tasks in a form; change status and priority in one click
+- Move tasks by dragging or with the keyboard, several at once, with ordering kept
+- Archive, copy task ID, open the task file in an editor pane
+- Live reload when the task files change (agents editing tasks show up at once); works on spaces on other machines too
+
+## Install
+
+Requires the `backlog` CLI (`npm i -g backlog.md`, or `mise use -g npm:backlog.md`).
+
+```sh
+git clone https://github.com/travisat/herdr-backlog
+cp -r herdr-backlog/mods/backlog ~/.config/herdr-app/mods/
+herdr-app check ~/.config/herdr-app/mods/backlog
+```
+
+Then merge the binding from `keys.json` into `~/.config/herdr-app/keys.json` (it opens the board with `ctrl-shift-j`), or use the command palette: **Backlog board (new tab)** / **Backlog board (split right)**.
+
+The board opens on the Backlog.md project containing the space's terminal folder. To pin a board to a folder, open it with props: `herdr-app do tab.new --mod backlog --props '{"folder":"/path/to/project"}'`.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| Tab | Switch view (Kanban / List) |
+| N | New task |
+| / | Search |
+| T P I F | Filter by type, priority, milestone, labels |
+| G | Columns by status / by milestone |
+| ← → ↑ ↓ (H J K L) | Navigate |
+| Enter | Task details |
+| E | Edit task (Ctrl+S saves) |
+| M | Move (arrows, Enter to drop) |
+| Shift+M / Space | Mark more tasks to move together |
+| A | Archive |
+| Y | Copy task ID |
+| O | Open task file in an editor pane |
+| Shift+H | Hide / show empty columns |
+| R | Reload |
+| ? | Help |
+| Esc / Q | Close / cancel |
+
+Mod commands for `keys.json`: `backlog.new`, `backlog.search`, `backlog.view`, `backlog.group`, `backlog.hide-empty`, `backlog.help`, `backlog.refresh`, `backlog.open`, `backlog.edit`, `backlog.close`, `backlog.filter:<type|priority|milestone|labels>`, `backlog.move`, `backlog.archive`.
+
+## Development
+
+```sh
+node tests/model.test.mjs                       # pure logic tests
+herdr-app check ~/.config/herdr-app/mods/backlog
+```
+
+`RECIPE.md` is the brief for rebuilding the mod from scratch.

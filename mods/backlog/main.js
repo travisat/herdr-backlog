@@ -2,7 +2,7 @@
 // Kanban and list views of a project's tasks, search and type/priority/milestone/label filters,
 // task details with checklists and comments, editing and creating tasks, moving tasks between
 // columns and within one (drag, or the keyboard's move mode), archiving, copying IDs, hiding empty
-// columns, and a milestone-grouped board. Every change goes through the `backlog` CLI, so files
+// columns, a milestone-grouped board, and (pages.js) the drafts, docs, decisions and statistics pages. Every change goes through the `backlog` CLI, so files
 // stay exactly as Backlog.md writes them; the board reloads when the backlog folder changes.
 //
 // Props: { folder?: string, machine?: string }. Without a folder it uses the folder of the space it
@@ -12,6 +12,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, P
 import { run, spaces, panes, focused, theme, props, notify, watchFolder, pickFolder, checking, nextCommand, home, shared, setShared, closeOverlay, window as hostWindow } from "herdr";
 import * as M from "./model.js";
 import { backlog, findProject } from "./cli.js";
+import { PageMethods, VIEWS, TASK_VIEWS } from "./pages.js";
 import { S, mono, stop, icon, priorityColor, statusColor, pill, button, kbd, choices, sectionTitle, field, inputBox } from "./ui.js";
 
 const REMOTE_POLL = 5000, LOCAL_POLL = 30000;
@@ -25,7 +26,7 @@ const SCROLLS = 32;
 const CARD_LIMIT = 40, LIST_LIMIT = 80, MORE_STEP = 100;
 
 const HELP = [
-  ["Tab", "Switch view (Kanban / List)"],
+  ["Tab  1-6", "Switch view: Board, List, Drafts, Docs, Decisions, Statistics"],
   ["N", "Create a task"],
   ["/", "Search tasks"],
   ["T  P  I  U  F", "Filter by type, priority, milestone, assignee, labels"],
@@ -36,7 +37,8 @@ const HELP = [
   ["E", "Edit task"],
   ["M", "Move tasks (arrows, then Enter); drag cards too"],
   ["Shift+M  Space", "Mark more tasks to move together"],
-  ["A", "Archive task"],
+  ["A", "Archive task (or draft, doc, decision)"],
+  ["Shift+P", "Promote a draft to a task"],
   ["Y", "Yank (copy) task ID"],
   ["O", "Open the task file in an editor pane"],
   ["Shift+H", "Hide / show empty columns"],
@@ -120,7 +122,8 @@ export default class BacklogBoard extends View {
     this.missing = false; this.error = null;
     this.cfg = M.boardConfig(null); this.milestones = []; this.tasks = []; this.loadedAt = 0;
     const v = readView();
-    this.view = v.view === "list" ? "list" : "kanban";
+    this.view = VIEWS.some(([k]) => k === v.view) ? v.view : "kanban";
+    this.pages = {}; this.pageSel = {}; this.pageSeq = {}; // drafts, docs, decisions
     this.group = v.group === "milestone" ? "milestone" : "status";
     this.hideEmpty = v.hideEmpty ?? null; // null: the project's hideEmptyColumns
     this.collapsed = new Set(Array.isArray(v.collapsed) ? v.collapsed : []); // `${group}:${column key}` in the list
@@ -137,8 +140,9 @@ export default class BacklogBoard extends View {
     this.colScroll = Array.from({ length: SCROLLS }, () => ScrollHandle.new());
     this.listScroll = ScrollHandle.new(); this.panelScroll = ScrollHandle.new();
     this.sectionScroll = Array.from({ length: SCROLLS }, () => ScrollHandle.new());
+    this.pageScroll = ScrollHandle.new(); this.readerScroll = ScrollHandle.new();
 
-    this.search = InputState.new({ placeholder: "Search tasks" });
+    this.search = InputState.new({ placeholder: "Search" });
     this.track(this.search, "search");
     this.search.on("change", (_e, cx) => { this.f.query = this.search.value(); this.searchIds = null; this.fullSearch(cx); cx.notify(); });
     this.search.on("submit", (_e, cx) => { this.focusBoard(); cx.notify(); });
@@ -173,20 +177,21 @@ export default class BacklogBoard extends View {
     if (name !== "focus" && !this.project) return;
     switch (name) {
       case "focus": this.focusBoard(); break;
-      case "new": this.startCreate(cx); break;
+      case "new": if (this.view !== "stats") this.startNew(cx); break;
       case "search": this.search.focus(); break;
-      case "view": this.view = this.view === "kanban" ? "list" : "kanban"; this.saveViewState(); break;
+      case "view": arg ? this.setView(cx, arg) : this.cycleView(cx, 1); break;
       case "group": this.group = this.group === "status" ? "milestone" : "status"; this.saveViewState(); break;
       case "hide-empty": this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); break;
       case "collapse": this.toggleSection(cx, arg ?? this.selectedSection()); break;
       case "help": this.help = !this.help; break;
       case "refresh": cx.spawn(async (cx) => this.reload(cx, true)); break;
-      case "open": this.openDetail(cx, arg ?? this.sel); break;
-      case "edit": this.editSelected(cx); break;
+      case "open": this.isPage() ? this.selectPage(cx, arg ?? this.pageSel[this.view], true) : this.openDetail(cx, arg ?? this.sel); break;
+      case "edit": this.isPage() ? this.editPageItem(cx, this.currentPageId()) : this.editSelected(cx); break;
       case "close": this.closePanel(cx); break;
       case "filter": this.openMenu(cx, arg ?? "type"); break;
       case "move": this.startMove(cx); break;
-      case "archive": this.askArchive(cx, this.panel?.id ?? this.sel); break;
+      case "archive": this.askArchive(cx, this.isPage() ? this.currentPageId() : this.panel?.id ?? this.sel); break;
+      case "promote": if (this.view === "drafts") this.promoteDraft(cx, this.currentPageId()); break;
       default: break;
     }
   }
@@ -208,6 +213,7 @@ export default class BacklogBoard extends View {
     cx.notify();
     if (!this.project) return;
     await this.reload(cx, true);
+    this.openPageSelection(cx);
     this.focusBoard();
     this.startWatch(cx);
   }
@@ -255,11 +261,19 @@ export default class BacklogBoard extends View {
     if (this.sel && !this.tasks.some((t) => t.id === this.sel)) this.sel = null;
     for (const id of [...this.marked]) if (!this.tasks.some((t) => t.id === id)) this.marked.delete(id);
     if (!this.sel) this.sel = this.columns().find((c) => c.tasks.length)?.tasks[0]?.id ?? null;
-    if (this.panel?.kind === "view" && this.panel.id) await this.loadDetail(cx, this.panel.id, true);
+    if (this.isPage()) await this.loadPage(cx, this.view);
+    else if (this.panel?.kind === "view" && this.panel.id) await this.loadDetail(cx, this.panel.id, true);
     cx.notify();
   }
 
   async loadDetail(cx, id, quiet = false) {
+    if (this.view === "drafts") { // drafts are read from their files
+      await this.loadPage(cx, "drafts");
+      const d = this.pageItem("drafts", id);
+      if (d && (!this.panel || this.panel.id === id || !quiet)) this.panel = { kind: "view", id, task: d };
+      cx.notify();
+      return;
+    }
     if (!quiet) { this.panel = { kind: "view", id, task: this.panel?.id === id ? this.panel.task : null, loading: true }; cx.notify(); }
     const r = await backlog(["task", "view", id, "--json"], { root: this.project.root, on: this.on });
     const data = M.parseJSON(r.stdout);
@@ -458,7 +472,7 @@ export default class BacklogBoard extends View {
       implementationPlan: this.newField("implementationPlan", t.implementationPlan ?? "", true, "Implementation plan"),
       implementationNotes: this.newField("implementationNotes", t.implementationNotes ?? "", true, "Implementation notes"),
       finalSummary: this.newField("finalSummary", t.finalSummary ?? "", true, "Final summary"),
-      status: t.status, priority: t.priority, type: t.type, milestone: t.milestone,
+      status: t.status, priority: t.priority, type: t.type, milestone: t.milestone, draft: Boolean(t.draft),
     };
     this.form.title.on("submit", (_e, cx) => this.saveEdit(cx));
     this.panel = { kind: "edit", id: t.id, task: t };
@@ -491,7 +505,7 @@ export default class BacklogBoard extends View {
     const id = p.id;
     if (!args.length) { this.releaseForm(); this.cxDetail(cx, id); this.focusBoard(); return; }
     cx.spawn(async (cx) => {
-      const r = await this.cli(cx, ["task", "edit", id, ...args], { reload: false });
+      const r = await this.cli(cx, [this.itemCmd(), "edit", id, ...args], { reload: false });
       if (r.code !== 0) return;
       this.releaseForm();
       this.panel = { kind: "view", id, task: null, loading: true };
@@ -503,7 +517,8 @@ export default class BacklogBoard extends View {
 
   startCreate(cx) {
     this.releaseForm();
-    const col = this.sel ? this.task(this.sel) : null;
+    const draft = this.view === "drafts";
+    const col = !draft && this.sel ? this.task(this.sel) : null;
     this.form = {
       title: this.newField("title", "", false, "Task title"),
       description: this.newField("description", "", true, "What and why (Markdown)"),
@@ -514,9 +529,9 @@ export default class BacklogBoard extends View {
       parent: this.newField("parent", "", false, "Parent task ID (makes a subtask)"),
       dueDate: this.newField("dueDate", "", false, "YYYY-MM-DD"),
       status: this.group === "status" && col ? col.status : (this.cfg.defaultStatus ?? this.cfg.statuses[0]),
-      priority: null, type: null, milestone: this.group === "milestone" && col?.milestone ? col.milestone : null,
+      priority: null, type: null, milestone: this.group === "milestone" && col?.milestone ? col.milestone : null, draft,
     };
-    this.form.title.on("submit", (_e, cx) => this.saveCreate(cx));
+    this.form.title.on("submit", (_e, cx) => this.saveForm(cx));
     this.panel = { kind: "create" };
     this.panelScroll.scroll_to_item(0);
     this.form.title.focus();
@@ -554,7 +569,7 @@ export default class BacklogBoard extends View {
     if (t && args[0] === "--status") t.status = args[1];
     if (this.panel?.task?.id === id && args[0] === "--status") this.panel.task.status = args[1];
     cx.notify();
-    cx.spawn(async (cx) => { await this.cli(cx, ["task", "edit", id, ...args], { ok: label }); });
+    cx.spawn(async (cx) => { await this.cli(cx, [this.itemCmd(), "edit", id, ...args], { ok: label }); });
   }
 
   toggleItem(cx, kind, item) {
@@ -562,27 +577,27 @@ export default class BacklogBoard extends View {
     if (!id) return;
     item.checked = !item.checked; cx.notify();
     const flag = `--${item.checked ? "check" : "uncheck"}-${kind}`;
-    cx.spawn(async (cx) => { await this.cli(cx, ["task", "edit", id, flag, String(item.index)]); });
+    cx.spawn(async (cx) => { await this.cli(cx, [this.itemCmd(), "edit", id, flag, String(item.index)]); });
   }
 
   removeItem(cx, kind, item) {
     const id = this.panel?.id;
     if (!id) return;
-    cx.spawn(async (cx) => { await this.cli(cx, ["task", "edit", id, `--remove-${kind}`, String(item.index)]); });
+    cx.spawn(async (cx) => { await this.cli(cx, [this.itemCmd(), "edit", id, `--remove-${kind}`, String(item.index)]); });
   }
 
   addItem(cx, kind) {
     const id = this.panel?.id, st = kind === "ac" ? this.acInput : this.dodInput, text = st.value().trim();
     if (!id || !text) return;
     st.set_value("");
-    cx.spawn(async (cx) => { await this.cli(cx, ["task", "edit", id, kind === "ac" ? "--ac" : "--dod", text]); });
+    cx.spawn(async (cx) => { await this.cli(cx, [this.itemCmd(), "edit", id, kind === "ac" ? "--ac" : "--dod", text]); });
   }
 
   addComment(cx) {
     const id = this.panel?.id, text = this.commentInput.value().trim();
     if (!id || !text) return;
     this.commentInput.set_value("");
-    cx.spawn(async (cx) => { await this.cli(cx, ["task", "edit", id, "--comment", text]); });
+    cx.spawn(async (cx) => { await this.cli(cx, [this.itemCmd(), "edit", id, "--comment", text]); });
   }
 
   copyId(cx, id) {
@@ -600,6 +615,7 @@ export default class BacklogBoard extends View {
     const id = this.confirm?.id;
     this.confirm = null;
     if (!id) return;
+    if (this.isPage()) return this.archivePageItem(cx, id);
     if (this.panel?.id === id) this.closePanel(cx);
     const cols = this.columns(), [c, r] = this.where(cols, id);
     const next = cols[c]?.tasks[r + 1] ?? cols[c]?.tasks[r - 1];
@@ -726,7 +742,7 @@ export default class BacklogBoard extends View {
     const handled = () => cx.stop_propagation();
     // Saving works from anywhere in an open form, in a field or not.
     if (this.form && ["ctrl-s", "cmd-s", "ctrl-enter", "cmd-enter"].includes(k)) {
-      this.panel?.kind === "create" ? this.saveCreate(cx) : this.saveEdit(cx);
+      this.saveForm(cx);
       return handled();
     }
     if (this.fieldHasKeys()) {
@@ -758,8 +774,11 @@ export default class BacklogBoard extends View {
       return handled();
     }
 
+    if (k === "tab" || k === "shift-tab") { this.cycleView(cx, k === "tab" ? 1 : -1); return handled(); }
+    if (ch >= "1" && ch <= String(VIEWS.length) && ch.length === 1) { this.setView(cx, VIEWS[Number(ch) - 1][0]); return handled(); }
+    if (this.isPage()) { if (this.pageKey(cx, k, ch)) { handled(); cx.notify(); } return; }
+
     switch (true) {
-      case k === "tab" || k === "shift-tab": this.view = this.view === "kanban" ? "list" : "kanban"; this.saveViewState(); if (this.sel) this.scrollTo(this.sel); break;
       case k === "escape" || ch === "q":
         if (this.panel) this.closePanel(cx);
         else if (this.marked.size) this.marked.clear();
@@ -900,7 +919,7 @@ export default class BacklogBoard extends View {
     if (!this.project) return root.child(this.empty(t));
 
     const narrow = this.narrow(), panelOn = Boolean(this.panel);
-    const body = h_flex().flex_1().min_h(0).w_full()
+    const body = this.isPage() ? this.pageBody(t, narrow) : h_flex().flex_1().min_h(0).w_full()
       .when(!(panelOn && narrow), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(this.view === "kanban" ? this.kanban(t) : this.list(t))))
       .when(panelOn, (el) => el.child(this.panelView(t, narrow)));
     return root.child(this.toolbar(t)).child(body).child(this.statusBar(t))
@@ -947,7 +966,7 @@ export default class BacklogBoard extends View {
   }
 
   toolbar(t) {
-    const s = S(), narrow = this.size.width < 900;
+    const s = S(), narrow = this.size.width < 900, taskView = this.isTaskView();
     const chip = (kind, label, value) => {
       const open = this.menu?.kind === kind, on = Boolean(value);
       const trigger = h_flex().id(`chip-${kind}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6).cursor_pointer()
@@ -985,15 +1004,19 @@ export default class BacklogBoard extends View {
       .child(div().min_w(0).truncate().text_size(s.small).text_color(t.dim).child(this.on ? `${this.on}:${this.project.root}` : M.tildePath(this.project.root, home())))
       .when(this.busy > 0, (el) => el.child(div().flex_none().text_color(t.muted).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)));
     const actions = h_flex().flex_none().gap(6).items_center()
-      .child(seg("view", [["kanban", "board", "Board"], ["list", "list", "List"]], this.view, (k, cx) => { this.view = k; this.saveViewState(); cx.notify(); }))
-      .child(seg("group", [["status", "st-doing", "Status"], ["milestone", "milestone", "Milestone"]], this.group, (k, cx) => { this.group = k; this.saveViewState(); cx.notify(); }))
-      .child(button(t, "hide-empty", null, (_e, cx) => { this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); cx.notify(); }, { icon: this.hidingEmpty() ? "eye-off" : "eye", active: this.hidingEmpty() }))
+      .when(taskView, (el) => el
+        .child(seg("group", [["status", "st-doing", "Status"], ["milestone", "milestone", "Milestone"]], this.group, (k, cx) => { this.group = k; this.saveViewState(); cx.notify(); }))
+        .child(button(t, "hide-empty", null, (_e, cx) => { this.hideEmpty = !this.hidingEmpty(); this.saveViewState(); cx.notify(); }, { icon: this.hidingEmpty() ? "eye-off" : "eye", active: this.hidingEmpty() })))
       .child(button(t, "reload", null, (_e, cx) => cx.spawn(async (cx) => this.reload(cx, true)), { icon: "refresh" }))
       .child(button(t, "help", null, (_e, cx) => { this.help = !this.help; cx.notify(); }, { icon: "help" }))
-      .child(button(t, "new", narrow ? null : "New task", (_e, cx) => this.startCreate(cx), { primary: true, icon: "plus", kbd: narrow ? null : "N" }));
+      .when(this.view !== "stats", (el) => el.child(button(t, "new", narrow ? null : this.newLabel(), (_e, cx) => this.startNew(cx), { primary: true, icon: "plus", kbd: narrow ? null : "N" })));
+    // The views lead the second row, before search and the filters (which only tasks and drafts have).
+    const views = seg("view", VIEWS, this.view, (k, cx) => this.setView(cx, k));
     return v_flex().flex_none().w_full().px(12).pt(8).pb(8).gap(8).bg(t.chrome).border_b(1).border_color(t.border)
       .child(h_flex().w_full().gap(10).items_center().child(title).child(actions))
-      .child(h_flex().w_full().gap(8).items_center().flex_wrap().child(searchBox).child(filters)
+      .child(h_flex().w_full().gap(8).items_center().flex_wrap().child(views)
+        .when(this.view !== "stats", (e) => e.child(searchBox))
+        .when(taskView || this.view === "drafts", (e) => e.child(filters))
         .when(Boolean(this.error), (el) => el.child(div().text_size(s.small).text_color(t.ansi1).truncate().child(this.error))));
   }
 
@@ -1191,12 +1214,13 @@ export default class BacklogBoard extends View {
   // ---- Status bar ----
 
   statusBar(t) {
+    if (this.isPage()) return this.pageStatus(t);
     const s = S(), shown = this.filtered().length, total = this.tasks.length;
     let hint;
     if (this.move) hint = "Moving: ← → column · ↑ ↓ position · Enter drop · Esc cancel";
     else if (this.drag) hint = this.view === "list" ? "Drop on a section to move" : "Drop on a column to move";
     else if (this.typing) hint = this.form ? "Ctrl+S save · Esc leave field" : "Enter/↓ back to board · Esc clear";
-    else hint = "Tab view · N new · / search · T P I U F filter · Enter details · E edit · M move · A archive · Y yank · ? help";
+    else hint = "Tab / 1-6 views · N new · / search · T P I U F filter · Enter details · E edit · M move · A archive · Y yank · ? help";
     return h_flex().h(24).flex_none().w_full().px(12).gap(12).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(s.tiny).text_color(t.muted)
       .child(div().flex_none().child(shown === total ? `${total} tasks` : `${shown} of ${total} tasks`))
       .when(this.marked.size > 0, (el) => el.child(div().flex_none().text_color(t.working).child(`${this.marked.size} marked`)))
@@ -1231,15 +1255,16 @@ export default class BacklogBoard extends View {
     }
     const color = statusColor(t, this.cfg, task.status);
     const head = this.panelHead(t, [
-      this.statusIcon(t, task.status, 15),
+      task.draft ? icon("draft", 15, t.muted) : this.statusIcon(t, task.status, 15),
       div().flex_none().font_family(mono()).text_size(s.small).text_color(t.muted).child(task.id),
       task.archived ? pill(t, "archived") : null,
     ].filter(Boolean), [
       button(t, "copy-id", null, (_e, cx) => this.copyId(cx, task.id), { quiet: true, icon: "copy" }),
       button(t, "open-editor", null, (_e, cx) => this.editorFor(cx, task.id), { quiet: true, icon: "external" }),
       button(t, "archive", null, (_e, cx) => this.askArchive(cx, task.id), { quiet: true, icon: "archive" }),
+      task.draft ? button(t, "promote", "Promote", (_e, cx) => this.promoteDraft(cx, task.id), { icon: "promote" }) : null,
       button(t, "edit", "Edit", (_e, cx) => this.startEdit(cx, task), { icon: "edit", kbd: "E" }),
-    ]);
+    ].filter(Boolean));
     const link = (id) => h_flex().id(`link-${id}`).h(20).px(6).gap(4).items_center().rounded(4).cursor_pointer().bg(t.raised)
       .font_family(mono()).text_size(s.tiny).text_color(t.accent).hover((st) => st.bg(t.hover))
       .on_mouse_down("left", stop).on_click((_e, cx) => this.openDetail(cx, id)).child(id);
@@ -1248,7 +1273,7 @@ export default class BacklogBoard extends View {
     const priPicker = choices(t, "d-pri", this.cfg.priorities.map((x) => [x, x[0].toUpperCase() + x.slice(1), priorityColor(t, x)]), task.priority,
       (k, cx) => { if (M.lc(k) !== M.lc(task.priority)) this.setField(cx, task.id, ["--priority", k]); });
     const meta = v_flex().gap(6)
-      .child(field(t, "Status", statusPicker))
+      .child(field(t, "Status", task.draft ? pill(t, "Draft", { icon: "draft", size: s.small, h: 20 }) : statusPicker))
       .child(field(t, "Priority", priPicker))
       .when(Boolean(task.type), (el) => el.child(field(t, "Type", pill(t, task.type, { bg: t.raised, size: s.small, h: 20 }))))
       .child(field(t, "Assignees", (task.assignees ?? []).length ? h_flex().gap(4).flex_wrap().children(task.assignees.map((a) => pill(t, a, { icon: "user", size: s.small, h: 20 }))) : div().text_color(t.dim).child("—")))
@@ -1321,14 +1346,14 @@ export default class BacklogBoard extends View {
     return v_flex().w_full().p(16).gap(10)
       .child(v_flex().w_full().gap(4).child(sectionTitle(t, "Title"))
         .child(inputBox(t, Input.new(f.title).flex_1().min_w(0).text_size(s.head), { h: 34, focus: focusOf("title") })))
-      .child(field(t, "Status", choices(t, "f-status", this.cfg.statuses.map((x) => [x, x, statusColor(t, this.cfg, x)]), f.status, (k, cx) => pick(cx, "status", k))))
+      .when(!f.draft, (el) => el.child(field(t, "Status", choices(t, "f-status", this.cfg.statuses.map((x) => [x, x, statusColor(t, this.cfg, x)]), f.status, (k, cx) => pick(cx, "status", k)))))
       .child(field(t, "Priority", choices(t, "f-pri", [...(isCreate || !this.panel.task?.priority ? [[null, "None"]] : []), ...this.cfg.priorities.map((x) => [x, x[0].toUpperCase() + x.slice(1), priorityColor(t, x)])], f.priority, (k, cx) => pick(cx, "priority", k))))
       .child(field(t, "Type", choices(t, "f-type", [[null, "None"], ...this.cfg.types.map((x) => [x, x])], f.type, (k, cx) => pick(cx, "type", k))))
       .child(field(t, "Milestone", choices(t, "f-ms", [[null, "None"], ...this.milestones.map((m) => [m.id, m.title])], f.milestone, (k, cx) => pick(cx, "milestone", k))))
       .child(one("Assignees", "assignees"))
       .child(one("Labels", "labels"))
       .child(one("Depends on", "dependencies"))
-      .when(isCreate, (el) => el.child(one("Parent", "parent")))
+      .when(isCreate && !f.draft, (el) => el.child(one("Parent", "parent")))
       .child(one("Due date", "dueDate"))
       .child(area("Description", "description"))
       .when(isCreate, (el) => el.child(area("Acceptance Criteria", "acceptanceCriteria")))
@@ -1344,7 +1369,7 @@ export default class BacklogBoard extends View {
       div().flex_none().font_family(mono()).text_size(S().small).text_color(t.muted).child(p.id),
       div().text_size(S().small).text_color(t.muted).child("Editing"),
     ], [
-      button(t, "cancel-edit", "Cancel", (_e, cx) => { this.releaseForm(); this.cxDetail(cx, p.id); this.focusBoard(); }),
+      button(t, "cancel-edit", "Cancel", (_e, cx) => this.cancelForm(cx)),
       button(t, "save-edit", "Save", (_e, cx) => this.saveEdit(cx), { primary: true, icon: "check", kbd: "Ctrl+S" }),
     ]);
     return v_flex().size_full().child(head)
@@ -1354,9 +1379,9 @@ export default class BacklogBoard extends View {
   createView(t) {
     const f = this.form;
     if (!f) return div();
-    const head = this.panelHead(t, [icon("plus", 14, t.accent), div().font_semibold().child("New task")], [
+    const head = this.panelHead(t, [icon("plus", 14, t.accent), div().font_semibold().child(f.draft ? "New draft" : "New task")], [
       button(t, "cancel-create", "Cancel", (_e, cx) => this.closePanel(cx)),
-      button(t, "save-create", "Create", (_e, cx) => this.saveCreate(cx), { primary: true, icon: "check", kbd: "Ctrl+S" }),
+      button(t, "save-create", "Create", (_e, cx) => this.saveForm(cx), { primary: true, icon: "check", kbd: "Ctrl+S" }),
     ]);
     return v_flex().size_full().child(head)
       .child(v_flex().id("panel-scroll").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.panelScroll).child(this.formFields(t, f, true)));
@@ -1381,12 +1406,15 @@ export default class BacklogBoard extends View {
   }
 
   confirmCard(t) {
-    const s = S(), id = this.confirm.id, task = this.task(id);
+    const s = S(), id = this.confirm.id, page = this.isPage(), task = page ? this.pageItem(this.view, id) : this.task(id);
+    const where = { drafts: "the drafts", docs: "the docs", decisions: "the decisions" }[this.view] ?? "the board";
     return this.scrim(t, v_flex().id("confirm-card").w(380).p(18).gap(12).rounded(12).bg(t.popover).border_1().border_color(t.input).shadow_md()
       .child(div().font_semibold().text_size(s.head).child(`Archive ${id}?`))
-      .child(div().text_size(s.small).text_color(t.muted).child(`${task?.title ?? ""} moves off the board into the archive. It keeps its ID and links, and \`backlog task restore\` brings it back.`))
+      .child(div().text_size(s.small).text_color(t.muted).child(`${task?.title ?? ""} moves off ${where} into the archive and keeps its ID.${page ? "" : " backlog task restore brings it back."}`))
       .child(h_flex().gap(8).justify_end()
         .child(button(t, "confirm-no", "Cancel", (_e, cx) => { this.confirm = null; cx.notify(); }, { kbd: "Esc" }))
         .child(button(t, "confirm-yes", "Archive", (_e, cx) => this.doArchive(cx), { primary: true, icon: "archive", kbd: "Enter" }))));
   }
 }
+
+Object.assign(BacklogBoard.prototype, PageMethods);

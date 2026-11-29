@@ -65,3 +65,92 @@ assert.equal(M.tildePath("/home/tom/proj", "/home/t"), "/home/tom/proj");
 assert.equal(M.tildePath("/srv/home/t/x", "/home/t"), "/srv/home/t/x");
 assert.equal(M.tildePath("/home/t/proj", "/home/t/"), "~/proj");
 console.log("model ok (milestone + tilde)");
+
+// Drafts, docs, decisions, statistics
+{
+  const draftText = `---
+id: DRAFT-1
+title: 'It''s a draft'
+status: Draft
+assignee: []
+created_date: '2026-11-29T05:00:06Z'
+labels:
+  - ui
+  - "two words"
+dependencies: [TASK-1, TASK-2]
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+A draft.
+
+- one
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 First check
+- [x] #2 Second
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 Docs
+<!-- DOD:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: '@travis'
+created: 2026-11-23T21:07:58Z
+
+---
+
+First comment
+
+with two paragraphs
+
+---
+created: 2026-11-24T10:00:00Z
+
+---
+
+Second
+---
+<!-- COMMENTS:END -->
+`;
+  const files = M.parseDump(`\x1e/p/backlog/drafts/draft-1 - x.md\n${draftText}\x1e/p/backlog/docs/guides/doc-2 - G.md\n---\nid: doc-2\ntitle: Guide\ntype: guide\ntags:\n  - a\n---\n# Hi\n\nText\n`);
+  assert.equal(files.length, 2);
+  const d = M.parseDraft(files[0]);
+  assert.equal(d.id, "DRAFT-1"); assert.equal(d.title, "It's a draft");
+  assert.deepEqual(d.labels, ["ui", "two words"]); assert.deepEqual(d.dependencies, ["TASK-1", "TASK-2"]); assert.deepEqual(d.assignees, []);
+  assert.equal(d.description, "A draft.\n\n- one");
+  assert.deepEqual(d.acceptanceCriteria.map((x) => [x.index, x.checked]), [[1, false], [2, true]]);
+  assert.equal(d.definitionOfDone.length, 1); assert.equal(d.acceptanceCriteriaCompleted, 1);
+  assert.equal(d.comments.length, 2); assert.equal(d.comments[0].author, "@travis");
+  assert.equal(d.comments[0].body, "First comment\n\nwith two paragraphs"); assert.equal(d.comments[1].body, "Second");
+  const doc = M.parseDoc(files[1], "/p/backlog/docs");
+  assert.equal(doc.folder, "guides"); assert.deepEqual(doc.tags, ["a"]); assert.equal(doc.content, "# Hi\n\nText\n");
+  const dec = M.parseDecision({ path: "x", text: "---\nid: decision-1\ntitle: Pills\nstatus: accepted\n---\n## Context\n\n<!-- SECTION:CONTEXT:BEGIN -->\nWhy\n<!-- SECTION:CONTEXT:END -->\n" });
+  assert.equal(dec.context, "Why"); assert.equal(dec.decision, ""); assert.equal(dec.status, "accepted");
+  assert.deepEqual(M.decisionArgs(dec, { title: "Pills", status: "Accepted", context: "Why", decision: "Do it", consequences: "", alternatives: "" }), ["--decision", "Do it"]);
+  assert.deepEqual(M.decisionCreateArgs({ title: " New ", status: "proposed", context: "c", decision: "" }), ["New", "--status", "proposed", "--context", "c"]);
+  assert.deepEqual(M.docArgs(doc, { title: "Guide", type: "guide", tags: "a, b", content: "# Hi\n\nText" }), ["--tags", "a,b"]);
+  assert.deepEqual([{ id: "doc-10" }, { id: "doc-2" }].sort(M.byId).map((x) => x.id), ["doc-2", "doc-10"]);
+  assert.equal(M.matchText([doc], "gui").length, 1);
+
+  const now = Date.parse("2026-11-29T00:00:00Z");
+  const st = M.projectStats([
+    { id: "A", status: "Done", priority: "high", createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-28T00:00:00Z", assignees: ["@a"], labels: ["x"] },
+    { id: "B", status: "To Do", createdAt: "2026-09-01T00:00:00Z", assignees: [], milestone: "m-0", isReady: false, dependencies: ["A"] },
+    { id: "C", status: "Odd", createdAt: "2026-11-27T00:00:00Z", milestone: "v1.0" },
+  ], cfg, ms, now);
+  assert.equal(st.total, 3); assert.equal(st.done, 1); assert.equal(st.completion, 33);
+  assert.deepEqual(st.byStatus.map((x) => [x.key, x.count]), [["To Do", 1], ["In Progress", 0], ["Done", 1], ["Odd", 1]]);
+  assert.deepEqual(st.byPriority.map((x) => x.count), [1, 0, 0, 2]);
+  assert.deepEqual(st.byMilestone.map((m) => [m.title, m.total, m.done]), [["v1.0", 2, 0]]);
+  assert.deepEqual(st.stale.map((t) => t.id), ["B"]); assert.deepEqual(st.blocked.map((t) => t.id), ["B"]);
+  assert.equal(st.recentlyCreated[0].id, "C"); assert.equal(st.createdLastWeek, 1); assert.equal(st.doneLastWeek, 1);
+  console.log("model ok (drafts, docs, decisions, stats)");
+}

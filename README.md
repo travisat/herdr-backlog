@@ -1,6 +1,6 @@
 # herdr-backlog
 
-A [Herdr](https://herdr.dev) mod that puts a [Backlog.md](https://github.com/MrLesk/Backlog.md) Kanban board inside the Herdr app: everything `backlog board` does in the terminal, as a native panel you can click, drag and drive from the keyboard.
+A [Herdr](https://herdr.dev) mod that puts a [Backlog.md](https://github.com/MrLesk/Backlog.md) Kanban board inside the Herdr app: everything `backlog board` does in the terminal, plus the drafts, docs, decisions and statistics pages of `backlog browser`, as a native panel you can click, drag and drive from the keyboard.
 
 ![Backlog board in Herdr](preview.png)
 
@@ -13,6 +13,10 @@ A [Herdr](https://herdr.dev) mod that puts a [Backlog.md](https://github.com/MrL
 - Edit and create tasks in a form; change status and priority in one click
 - Move tasks by dragging or with the keyboard, several at once, with ordering kept
 - Archive, copy task ID, open the task file in an editor pane
+- **Drafts**: list, details, edit, new, promote to a task, archive
+- **Docs**: list by folder beside a Markdown reader; edit title, type, tags and content; new; archive
+- **Decisions**: list with status beside a reader; change status in a click; edit context, decision, consequences and alternatives; new; archive
+- **Statistics**: completion, counts by status, priority, milestone, assignee, type and label, recent activity, blocked and stale tasks
 - Live reload when the task files change (agents editing tasks show up at once); works on spaces on other machines too
 
 ## Install
@@ -34,7 +38,7 @@ The toggle opens the board on the Backlog.md project containing the space's term
 
 | Key | Action |
 | --- | --- |
-| Tab | Switch view (Kanban / List) |
+| Tab, 1-6 | Switch view: Board, List, Drafts, Docs, Decisions, Statistics |
 | N | New task |
 | / | Search |
 | T P I U F | Filter by type, priority, milestone, assignee, labels |
@@ -44,7 +48,8 @@ The toggle opens the board on the Backlog.md project containing the space's term
 | E | Edit task (Ctrl+S saves) |
 | M | Move (arrows, Enter to drop) |
 | Shift+M / Space | Mark more tasks to move together |
-| A | Archive |
+| A | Archive (task, draft, doc or decision) |
+| Shift+P | Promote a draft to a task |
 | Y | Copy task ID |
 | O | Open task file in an editor pane |
 | Shift+H | Hide / show empty columns |
@@ -53,7 +58,7 @@ The toggle opens the board on the Backlog.md project containing the space's term
 | ? | Help |
 | Esc / Q | Close / cancel |
 
-Mod commands for `keys.json`: `backlog.new`, `backlog.search`, `backlog.view`, `backlog.group`, `backlog.hide-empty`, `backlog.collapse[:<section>]`, `backlog.help`, `backlog.refresh`, `backlog.open`, `backlog.edit`, `backlog.close`, `backlog.filter:<type|priority|milestone|assignee|labels>`, `backlog.move`, `backlog.archive`.
+Mod commands for `keys.json`: `backlog.new`, `backlog.search`, `backlog.view[:kanban|list|drafts|docs|decisions|stats]`, `backlog.group`, `backlog.hide-empty`, `backlog.collapse[:<section>]`, `backlog.help`, `backlog.refresh`, `backlog.open[:ID]`, `backlog.edit`, `backlog.close`, `backlog.filter:<type|priority|milestone|assignee|labels>`, `backlog.move`, `backlog.archive`, `backlog.promote`.
 
 ## Development
 

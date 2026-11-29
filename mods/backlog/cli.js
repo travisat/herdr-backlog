@@ -35,3 +35,13 @@ done`;
   const [kind, root, dir] = line.split("\t");
   return kind === "root" ? { root, dir } : null;
 }
+
+/**
+ * Every Markdown file under `dir` (recursively), as "\x1e<path>\n<contents>" per file, for
+ * model.parseDump. A missing folder prints nothing.
+ */
+export function dumpFolder(dir, on) {
+  const script = `[ -d "$1" ] || exit 0
+find "$1" -type f -name '*.md' | LC_ALL=C sort | while IFS= read -r f; do printf '\\036%s\\n' "$f"; cat "$f"; done`;
+  return sh(script, [dir], { on, timeout: 30000 });
+}

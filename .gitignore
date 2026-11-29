@@ -2,3 +2,6 @@
 mods/backlog/gpui-kit.d.ts
 mods/backlog/jsconfig.json
 node_modules/
+
+# Local Backlog.md board for this repo
+backlog/

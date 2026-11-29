@@ -218,8 +218,13 @@ export default class BacklogBoard extends View {
           this.watch = watchFolder(dir);
           const changed = await this.watch;
           if (seq !== this.watchSeq || this.closed) return;
-          if (!changed.length) return;
-          await cx.sleep(120);
+          // [] also means Herdr reclaimed an idle watch: catch up on anything missed and watch again.
+          // Two in quick succession would spin, so then leave it to the timer's poll.
+          if (!changed.length) {
+            if (Date.now() - (this.emptyWatchAt ?? 0) < 2000) return;
+            this.emptyWatchAt = Date.now();
+          }
+          await cx.sleep(changed.length ? 120 : 0);
           await this.reload(cx);
         } catch { return; } // too big or out of watch slots: the timer polls instead
       }
@@ -355,8 +360,7 @@ export default class BacklogBoard extends View {
       if (c >= 0 && c < SCROLLS) this.colScroll[c].scroll_to_item(r);
     } else {
       let i = 0;
-      for (const col of cols) {
-        if (!col.tasks.length) continue;
+      for (const col of cols) { // the sections list() draws: hidden empty ones are already gone
         i++; // the section heading
         const r = col.tasks.findIndex((t) => t.id === id);
         if (r >= 0) { this.listScroll.scroll_to_item(i + r); return; }
@@ -446,7 +450,8 @@ export default class BacklogBoard extends View {
     cx.spawn(async (cx) => {
       this.panel = { kind: "view", id, loading: true }; cx.notify();
       await this.loadDetail(cx, id, true);
-      if (this.panel?.task) this.startEdit(cx, this.panel.task);
+      // The selection may have moved on while this loaded: edit only the task E was pressed on.
+      if (this.panel?.id === id && this.panel.task?.id === id) this.startEdit(cx, this.panel.task);
     });
   }
 
@@ -591,6 +596,13 @@ export default class BacklogBoard extends View {
 
   editorFor(cx, id) {
     if (!id) return;
+    // The editor pane splits off this board, so it runs on the board's space's machine. Pressed
+    // from here, that space is the focused one.
+    const space = spaces().find((s) => s.id === focused()?.space);
+    if (space && (space.machine ?? null) !== (this.on ?? null)) {
+      notify({ title: "Open in editor works from a board in its own machine's space", body: `This board reads ${this.on ?? "this computer"}, but its space is on ${space.machine ?? "this computer"}.`, level: "warning" });
+      return;
+    }
     const t = this.panel?.task?.id === id ? this.panel.task : null;
     if (t?.path) return this.openFile(t.path);
     cx.spawn(async () => {
@@ -616,6 +628,7 @@ export default class BacklogBoard extends View {
   stepMove(cx, dx, dy) {
     const cols = M.buildColumns(this.filtered(), this.cfg, this.milestones, this.group);
     let c = cols.findIndex((col) => col.key === this.move.col);
+    if (c < 0) { this.move = null; cx.notify(); return; } // its column went away in a reload
     if (dx) {
       c = Math.max(0, Math.min(cols.length - 1, c + dx));
       const rest = cols[c].tasks.filter((t) => !this.move.ids.includes(t.id));
@@ -638,7 +651,7 @@ export default class BacklogBoard extends View {
     const rest = col.tasks.filter((t) => !ids.includes(t.id));
     const anchor = shown[index];
     const at = anchor ? rest.findIndex((t) => t.id === anchor.id) : (shown.length ? rest.findIndex((t) => t.id === shown[shown.length - 1].id) + 1 : rest.length);
-    const unchanged = moving.every((t) => (this.group === "status" ? M.sameStatus(t.status, colKey) : (t.milestone ?? M.NO_MILESTONE) === colKey))
+    const unchanged = moving.every((t) => (this.group === "status" ? M.sameStatus(t.status, colKey) : M.inMilestoneColumn(t, col)))
       && col.tasks.map((t) => t.id).join() === [...rest.slice(0, at), ...moving, ...rest.slice(at)].map((t) => t.id).join();
     if (unchanged) return;
     const place = this.group === "status" ? ["--status", colKey] : colKey === M.NO_MILESTONE ? ["--clear-milestone"] : ["--milestone", colKey];
@@ -773,6 +786,8 @@ export default class BacklogBoard extends View {
 
   openMenu(cx, kind) {
     if (this.menu?.kind === kind) { this.menu = null; cx.notify(); return; }
+    // A press on this menu's own chip closed it (press outside the list) just before this click.
+    if (this.menuClosed?.kind === kind && Date.now() - this.menuClosed.at < 400) { this.menuClosed = null; return; }
     const opts = this.menuOptions(kind), cur = kind === "labels" ? null : this.f[kind];
     this.menu = { kind, hi: Math.max(0, opts.findIndex(([k]) => k === cur)) };
     this.focusBoard();
@@ -939,7 +954,7 @@ export default class BacklogBoard extends View {
     const title = h_flex().flex_1().min_w(0).gap(8).items_center()
       .child(icon("mark", 16, t.accent))
       .child(div().flex_none().font_semibold().text_size(s.head).child(this.cfg.projectName))
-      .child(div().min_w(0).truncate().text_size(s.small).text_color(t.dim).child(`${this.on ? `${this.on}:` : ""}${this.project.root.replace(home(), "~")}`))
+      .child(div().min_w(0).truncate().text_size(s.small).text_color(t.dim).child(this.on ? `${this.on}:${this.project.root}` : M.tildePath(this.project.root, home())))
       .when(this.busy > 0, (el) => el.child(div().flex_none().text_color(t.muted).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)));
     const actions = h_flex().flex_none().gap(6).items_center()
       .child(seg("view", [["kanban", "board", "Board"], ["list", "list", "List"]], this.view, (k, cx) => { this.view = k; this.saveViewState(); cx.notify(); }))
@@ -959,7 +974,7 @@ export default class BacklogBoard extends View {
     const picked = (k) => kind === "labels" ? this.f.labels.includes(k) : (this.f[kind] ?? null) === k;
     return v_flex().id(`menu-list-${kind}`).mt(4).min_w(180).max_h(320).overflow_y_scrollbar().p(4).gap(1).rounded(8)
       .bg(t.popover).border_1().border_color(t.input).shadow_md()
-      .on_mouse_down_out((_e, cx) => { if (this.menu?.kind === kind) { this.menu = null; cx.notify(); } })
+      .on_mouse_down_out((_e, cx) => { if (this.menu?.kind === kind) { this.menu = null; this.menuClosed = { kind, at: Date.now() }; cx.notify(); } })
       .children(opts.length <= 1 && kind === "labels" ? [div().p(8).text_color(t.muted).text_size(s.small).child("No labels yet")] : opts.map(([k, label], i) => {
         const hi = this.menu?.hi === i, on = picked(k);
         return h_flex().id(`opt-${kind}-${i}`).h(26).px(8).gap(8).items_center().rounded(5).cursor_pointer()

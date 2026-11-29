@@ -109,13 +109,28 @@ export function compareIds(a, b) {
   return String(a).localeCompare(String(b));
 }
 
+// Whether a task belongs in a milestone column: the "No milestone" column, else by the
+// milestone's id or its title (task files may store either), the same rule buildColumns uses.
+export function inMilestoneColumn(task, col) {
+  if (col.key === NO_MILESTONE) return !task.milestone;
+  return Boolean(task.milestone) && (task.milestone === col.key || lc(task.milestone) === lc(col.title));
+}
+
+// `path` with a leading home folder shown as ~ (only a whole folder: /home/t never shortens /home/tom).
+export function tildePath(path, homeDir) {
+  if (!homeDir || !path) return path ?? "";
+  const h = homeDir.replace(/\/+$/, "");
+  if (path === h) return "~";
+  return path.startsWith(`${h}/`) ? `~${path.slice(h.length)}` : path;
+}
+
 // Columns: by status (configured order, plus any status a task has that config lacks), or by milestone.
 export function buildColumns(tasks, cfg, milestones, mode = "status") {
   if (mode === "milestone") {
     const cols = [{ key: NO_MILESTONE, title: "No milestone", tasks: [] }];
     for (const m of milestones) cols.push({ key: m.id, title: m.title, tasks: [], milestone: m });
     for (const t of tasks) {
-      let col = t.milestone ? cols.find((c) => c.key === t.milestone || lc(c.title) === lc(t.milestone)) : cols[0];
+      let col = t.milestone ? cols.find((c) => c.key !== NO_MILESTONE && inMilestoneColumn(t, c)) : cols[0];
       if (!col) { col = { key: t.milestone, title: t.milestone, tasks: [] }; cols.push(col); }
       col.tasks.push(t);
     }

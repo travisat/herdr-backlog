@@ -36,3 +36,24 @@ assert.deepEqual(M.createArgs({ title: " New ", labels: "a,b", acceptanceCriteri
 assert.equal(M.statusGlyph(cfg, "In Progress"), "◒");
 assert.equal(M.compareIds("TASK-2", "TASK-10") < 0, true);
 console.log("model ok");
+
+// inMilestoneColumn: by id or title, and the "No milestone" column
+{
+  const col = { key: "m-0", title: "v1.0" }, none = { key: M.NO_MILESTONE, title: "No milestone" };
+  assert.equal(M.inMilestoneColumn({ milestone: "m-0" }, col), true);
+  assert.equal(M.inMilestoneColumn({ milestone: "V1.0" }, col), true);
+  assert.equal(M.inMilestoneColumn({ milestone: "m-1" }, col), false);
+  assert.equal(M.inMilestoneColumn({ milestone: null }, col), false);
+  assert.equal(M.inMilestoneColumn({ milestone: null }, none), true);
+  assert.equal(M.inMilestoneColumn({ milestone: "m-0" }, none), false);
+  const ms = [{ id: "m-0", title: "v1.0" }];
+  const cols = M.buildColumns([{ id: "TASK-1", milestone: "v1.0" }, { id: "TASK-2", milestone: "m-0" }], M.boardConfig(null), ms, "milestone");
+  assert.deepEqual(cols.find((c) => c.key === "m-0").tasks.map((t) => t.id), ["TASK-1", "TASK-2"]);
+}
+// tildePath: only a whole leading home folder
+assert.equal(M.tildePath("/home/t/proj", "/home/t"), "~/proj");
+assert.equal(M.tildePath("/home/t", "/home/t"), "~");
+assert.equal(M.tildePath("/home/tom/proj", "/home/t"), "/home/tom/proj");
+assert.equal(M.tildePath("/srv/home/t/x", "/home/t"), "/srv/home/t/x");
+assert.equal(M.tildePath("/home/t/proj", "/home/t/"), "~/proj");
+console.log("model ok (milestone + tilde)");

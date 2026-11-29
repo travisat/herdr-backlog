@@ -60,3 +60,7 @@ herdr-app check ~/.config/herdr-app/mods/backlog
 ```
 
 `RECIPE.md` is the brief for rebuilding the mod from scratch.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
